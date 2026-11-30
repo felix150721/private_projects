@@ -1,0 +1,15 @@
+# HCP Configuration
+# Get these values from your HCP account: https://portal.cloud.hashicorp.com/
+hcp_project_id      = "YOUR_HCP_PROJECT_ID"
+hcp_client_id       = "YOUR_HCP_CLIENT_ID"
+hcp_client_secret   = "YOUR_HCP_CLIENT_SECRET"
+
+# AWS Profiles
+# These should match the profiles configured in your ~/.aws/credentials file
+spoke1_aws_profile = "your-spoke1-aws-profile"
+spoke2_aws_profile = "your-spoke2-aws-profile"
+
+# HCP Packer Version Fingerprints
+# Get these from your HCP Packer registry for the specific versions you want to use
+production_version_fingerprint = "YOUR_PRODUCTION_VERSION_FINGERPRINT"  # e.g., Vault 1.19.4+ent
+staging_version_fingerprint    = "YOUR_STAGING_VERSION_FINGERPRINT"     # e.g., Vault 1.20.0+ent
