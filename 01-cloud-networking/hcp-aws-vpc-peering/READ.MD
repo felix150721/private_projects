@@ -1,6 +1,14 @@
 # Private HCP Vault Deployment with AWS VPC Peering Integration
 
-This project demonstrates establishing secure, private communication between EC2 instances in AWS and a Vault cluster hosted on HashiCorp Cloud Platform using VPC peering.
+In this project we configure secure, private, communication between instances in AWS and a Vault cluster deployed in HashiCorp Cloud Platform (HCP) using VPC peering.
+
+## Problem
+
+An EC2 instance is created within a private AWS subnet, and is unable to communicate with the private endpoint of Vault, because Vault is deployed in a different network (HCP Virtual Network (HVN)). Establishing public route between EC2 instance and Vault endpoint would weaken the design of the deployment.
+
+## Solution
+
+We can use Terraform to provision the HCP HVN and Vault cluster. Next, accept and create a VPC peering request between the HVN and the AWS VPC. Add routes to routing tables in both accounts to enable communications via VPC peering. Lastly, update the security group associated with the EC2 instance to allow inbound traffic on TCP port 8200. Connect to the EC2 instance using AWS SSM Session Manager and configure Vault endpoint to communicate via VPC peering.
 
 # 🌐 Architecture Diagram
 
@@ -35,24 +43,29 @@ This project demonstrates establishing secure, private communication between EC2
 ```
 # 🎯 Our Goals
 
-Hosted Vault Dedicated Cluster on HCP cloud platform and prohibited public access
-Establish VPC peering connection between HCP and AWS to access Vault from EC2 private instance
+A Dedicated Vault Cluster deployed on HCP is not available publicly.
+
+An AWS VPC is peering connected to HCP network to access Vault from EC2 private instance.
 
 # 🔧 Required tools 
 
--   terraform wiht version 1.10.0 or later
--   aws cli
--   vault cli on your ec2 private instance
--   session manager plug-in
--   HCP account with credential
+-   terraform version 1.10.0 or later
+-   AWS CLI
+-   vault CLI on the EC2 private instance
+-   Session Manager Plug-in
+-   HCP account and credentials
 
 # 🚀 Deployment Project 
 
-1. Sign in to the HCP Cloud Platform
-2. Create a new project with an appropriate name
-3. Create a service principal with the required role and generate the client ID and client secret
-4. Replace the placeholder values in the provider block with your actual HCP project ID, client ID, and client secret.
-5. Start terraform process
+1. Sign into your HCP Cloud Platform account.
+
+2. Create a project with an appropriate name.
+
+3. Create a service principal with the correct role. Next, generate a client id and client secret.
+
+4. Edit the provider block in your code to include your project id, client id and client secret.
+
+5. Execute terraform commands as below.
 
 ```bash
     - terraform init
@@ -63,7 +76,7 @@ Establish VPC peering connection between HCP and AWS to access Vault from EC2 pr
 
 # 📊 Verification Results
 
-# 1. Review peering connection status on both providers
+# 1. Check peering status with both providers
 
     #Peering Status on HCP
 
@@ -74,7 +87,7 @@ Establish VPC peering connection between HCP and AWS to access Vault from EC2 pr
 ![alt text](assets/aws-peering.png)
 
 
-# 2. Verify required route on both providers
+# 2. Check route on both providers
 
     #HCP Route Table
 
@@ -84,7 +97,7 @@ Establish VPC peering connection between HCP and AWS to access Vault from EC2 pr
 
 ![alt text](assets/aws-rtb.png)
 
-# 3. Verify security group for EC private instance
+# 3. Check security group for EC private instance
 
     # EC2 Security Group
 
@@ -94,13 +107,13 @@ Establish VPC peering connection between HCP and AWS to access Vault from EC2 pr
 
 ![alt text](assets/vault-info.png)
 
-# 5. Attempt to access private EC2 instance through SSM
+# 5. Access the private EC2 instance using SSM.
 
     - aws ssm start-session --target instance-id --profile "your profile"
 
-# 6. Attemp to access Vault API from EC2 instance by vault-cli through VPC peering connection
+# 6. Access Vault API on EC2 instance using vault-cli via VPC peering connection.
 
-    If you have not installed vault cli on your EC2, you can download and install it from S3 without internet connection.
+    If vault cli is not installed on the EC2 instance you can download and install it from the S3 bucket without internet access.
 
     #AWS S3 Bucket
 ![alt text](assets/aws-s3.png)
@@ -135,4 +148,3 @@ Establish VPC peering connection between HCP and AWS to access Vault from EC2 pr
 # Clean up all resources section
 
     -   terraform destroy -auto-approve
-
