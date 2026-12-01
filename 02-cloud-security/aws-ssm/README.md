@@ -1,6 +1,14 @@
 📖 Overview
 
-This AWS Systems Manager (SSM) with VPC endpoint allows to access EC2 instances in private subnets over WSS_TLS tunnel without additional complex security group, NAT Gateway, Internet Gateway and bastion host in public subnet.
+This AWS Systems Manager (SSM) using VPC endpoint setup provides access to EC2 instances in private subnets via a WSS_TLS tunnel without requiring extra, more complicated infrastructure like security groups, NAT Gateways, Internet Gateways or a bastion host in a public subnet.
+
+## Problem
+
+EC2 instances in private subnets cannot be reached via the internet. Systems administrators still need to be able to access and manage these instances, and the other methods used to do so add increased risk and overhead to maintain the resources (such as public IPs, bastion hosts or NAT gateways).
+
+## Solution
+
+Configure AWS Systems Manager Session Manager via VPC endpoints for `ssm`, `ssmmessages`, and `ec2messages`. Grant the IAM role `AmazonSSMManagedInstanceCore` to the instances and enable private DNS on the endpoints. Create security groups for the endpoints allowing HTTPS traffic from the instances. Systems administrators can then start sessions with the private instances using SSM without the need for an internet gateway, NAT gateway or bastion host.
 
 ![aws_ssm](assets/ssm-update.png)
 
@@ -10,38 +18,38 @@ This AWS Systems Manager (SSM) with VPC endpoint allows to access EC2 instances 
 
     1 VPC
     
-    2 Private Subnets (no internet access)
+    2 Private Subnets (without access to internet)
 
-    2 EC2 Instances (one in each private subnet)
+    2 EC2 Instances (one per private subnet)
 
     No Internet Gateway (IGW)
 
     No NAT Gateway
 
-    Access via AWS SSM Session Manager
+    Connection established using AWS SSM Session Manager
 
-✅ Require three VPC endpoints to be complete AWS SSM as per below.
+✅ Complete the AWS SSM implementation using the three VPC endpoints below.
 
     1- com.amazonaws.region.ssm - Core SSM service
 
-        Instance registration
+        Used for instance registration
 
-        Parameter Store access
+        Allows access to Parameter Store
 
-        Basic SSM operations
+        Allows for execution of basic SSM operations
 
     2- com.amazonaws.region.ssmmessages - Session Manager communication
 
-            Required for Session Manager interactive sessions - handles real-time communication between your terminal and the EC2 instance.
+        Used for setting up Session Manager sessions to communicate with the EC2 instance in real time
 
     3- com.amazonaws.region.ec2messages - EC2 instance communication
 
-            Required for Run Command operations - handles command execution and response data.
+        Allows execution of commands and retrieving responses
 
 
 
-✅ Important notes: 
-When you setup SSM implementation wiht VPC endpoints, remember to enabl the following DNS options.
+✅ Note the following:
+When you create VPC endpoints for SSM make sure to enable the following DNS settings:
 
     private_dns_enabled = true
     enable_dns_hostnames = true
@@ -52,7 +60,7 @@ When you setup SSM implementation wiht VPC endpoints, remember to enabl the foll
 
 1. Create a VPC
 
-    CIDR block: e.g., 10.0.0.0/16
+    Example CIDR block: 10.0.0.0/16
 
 2. Create Two Private Subnets
 
@@ -62,17 +70,17 @@ When you setup SSM implementation wiht VPC endpoints, remember to enabl the foll
 
     Subnet C: 10.0.157.0/24
 
-    Ensure no route to IGW and NAT GW in route tables.
+    Check route tables to ensure no route exists to the internet gateway (IGW) or NAT gateway (NAT GW).
 
-3.  Create EC2 Instances
+3. Create EC2 Instances
 
-    Attach each instance to each private subnets.
+    Attach EC2 instances to the private subnets.
     Do not assign public IPs.
 
 Create and Attach IAM Role for EC2
 
-    EC2 instances need permissions to interact with SSM services. 
-    IAM roles are more secure than storing credentials on instances.
+    EC2 instances must be granted permission to communicate with SSM services.
+    It is more secure to use an IAM role than to provide the access key on the EC2 instance.
 
     {
     "Version": "2012-10-17",
@@ -92,9 +100,9 @@ Create and Attach IAM Role for EC2
 Step-by-Step Setup:
 1. Create VPC Endpoints
 
-You need to create these three VPC endpoints in your private VPC:
+Create three VPC endpoints as shown below in the VPC where the private instances exist.
 
-Required Endpoints:
+Endpoints:
 
     com.amazonaws.region.ssm
     com.amazonaws.region.ssmmessages
@@ -104,10 +112,10 @@ Required Endpoints:
 
 Ingress Rules:
 - Type: HTTPS (443)
-- Source: From EC2 instance from private subnets
+- Source: EC2 instance within private subnet
 - Action: Allow
 
-No need to allow other taffic to VPC endpoint inbound.
+Allowing any other inbound traffic is not required.
 
 Outbound Rules:
 - Type: All Traffic
@@ -116,7 +124,7 @@ Outbound Rules:
 
 3. IAM Role for EC2 Instances
 
-Create an IAM role with the policies:
+Create an IAM role using the policy:
 
     AmazonSSMManagedInstanceCore
 
@@ -171,15 +179,15 @@ Create an IAM role with the policies:
 
 
 
-Attach this role to all your EC2 instances.
+Assign this role to each EC2 instance.
 4. Security Group for EC2 Instances
 
 Inbound Rules:
-- Not required specific rules needed for SSM.
+- No inbound rules are required for SSM.
 
 Outbound Rules:
 - Type: HTTPS (443)
-- Destination: VPC endpoint security group or VPC CIDR
+- Destination: Security group of VPC Endpoint or VPC CIDR
 
 5. Install AWS CLI (if not already installed):
 
@@ -187,7 +195,7 @@ Outbound Rules:
 
 aws configure --profile="my_profile"
 
-6. Terraform process 
+6. Terraform process
 
 >> terraform init   #Run the below terraform cmd to check, download and install backend provider plug-ins.
 
@@ -201,16 +209,16 @@ aws ssm start-session --target instacne-id --profile="my_profile"
 
 Verification Steps:
 
-On your EC2 instance, check ssm service and connection establishment if you can access it.
+On your EC2 instance, confirm if you are able to connect to the SSM service.
 
 ![aws_ssm](./assets/verifiy_ssm_service_connection.png)
 
 
-On your host, check ssmm service and connection establishment if you can access it.
+From your host machine verify you can connect to SSM service.
 
 ![aws_ssm](./assets/on_host_verifiy_ssm_service_connection.png)
 
 
-###To destory all resources 
+### To clean up all created resources:
 
 >> terraform destroy --auto-approve
