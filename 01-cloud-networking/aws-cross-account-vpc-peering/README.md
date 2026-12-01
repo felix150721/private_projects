@@ -1,19 +1,33 @@
 **📖 Overview**
 
-This project demonstrate to understand vpc-peering connection between different AWS region across AWS account.
+This project explores vpc-peering connections established between different AWS regions across different AWS accounts.
+
+## Problem
+
+Frontend and backend workloads are placed in separate AWS accounts and regions. By default there is no connectivity between the private instances of these separate VPCs. To allow communication between these private instances, we do not want to publicly expose them to reduce security risk.
+
+## Solution
+
+Use Terraform to establish private connectivity between the VPCs:
+
+- Create and accept a cross-account, cross-region VPC peering connection.
+- Add routes to the peering subnet CIDR blocks in both VPCs.
+- Allow the intended traffic through security group rules.
+
+Private instances within their respective VPCs will now be able to connect to each other using private IP addresses.
 
 **✅ Architecture Overview**
 ![vpc-peering-across-account](./assets/update-backend-route-table.png)
 
 **⚙️ Prerequisites**
 ```bash
-- Two AWS account (frontend and backend)
-- IAM users or roles wtih appropriate permissions
+- Two AWS accounts (frontend and backend)
+- IAM roles/users on frontend and backend account with required permission.
 - AWS CLI
 - Terraform (IaC)
 - Git
 ```
-_**🔒 Creat IAM role with appropriate policy attachments on Frontend site**_
+_**🔒 Create IAM role with appropriate policy attachments on Frontend site**_
 ```bash
 {
     "Version": "2012-10-17",
@@ -229,13 +243,13 @@ _**🔒 Creat IAM role with appropriate policy attachments on Frontend site**_
 
 **🚀 Required AWS Resources**
 ```bash
-- Two AWS VPCs on each AWS account(frontend VPC and backend VPC)
-- One public subnet and three private subnets on each VPCs
-- One bastion-host on ecah public subnet
+- Two AWS VPCs on each AWS account (frontend VPC and backend VPC)
+- One public subnet and three private subnets per VPC
+- One bastion-host on each public subnet
 - Three private instances on private subnets
-- Need appropriate security group
-- Internet gateway and NAT gateway with EIP
-- VPC peering and route table
+- Appropriate security groups
+- Internet and NAT gateway with EIP
+- VPC peering and route tables
 ```
 **VPC CIDR Blocks**
 ```bash
@@ -246,20 +260,20 @@ _**🔒 Creat IAM role with appropriate policy attachments on Frontend site**_
 **Frontend subnets**
 ```bash
 - public subnet  = "10.10.7.0/24"
-- privat subnets = "10.10.253.0/24", "10.10.254.0/24", "10.10.255.0/24"
+- private subnets = "10.10.253.0/24", "10.10.254.0/24", "10.10.255.0/24"
 ```
 **Backend subnets**
 ```bash
 - public subnet  = "192.10.7.0/24"
-- privat subnets = "192.10.253.0/24", "192.10.254.0/24", "192.10.255.0/24"
+- private subnets = "192.10.253.0/24", "192.10.254.0/24", "192.10.255.0/24"
 ```
 **Route tables**
 ```bash
-- One public route table on each public subnet of frontend and backend
-- One dedicated private route per private subnet on each VPC
+- One public route table per public subnet in frontend and backend VPC
+- One private route table per private subnet in both frontend and backend VPC
 ```
 
-**Routing configuration for public and private route tables of frontend VPC**
+**Routing configuration for public and private route tables in frontend VPC**
 
 **Frontend public routes**
 
@@ -273,7 +287,7 @@ _**🔒 Creat IAM role with appropriate policy attachments on Frontend site**_
 
 ![fe-pri-rtb-3](./assets/update-frontend-route-table-3.png)
 
-**Routing configuration for public and private route tables of backend VPC**
+**Routing configuration for public and private route tables in backend VPC**
 
 **Backend public routes**
 
@@ -291,16 +305,16 @@ _**🔒 Creat IAM role with appropriate policy attachments on Frontend site**_
 ```bash
 For frontend bastion host:
 
-inbound   : allow ping and ssh to fe-bastion-host from public through internet gateway
-outbound  : allow all traffic to internet through internet gateway
+inbound   : allow ping and ssh to fe-bastion-host from any public IP using the Internet Gateway
+outbound  : allow all traffic to internet using the Internet Gateway
 outbound  : allow ping and ssh to fe-instance-01 
 ```
 
 ```bash
 For fe-instance-01:
 
-inbound   : allow ping and ssh from frontend bastion host instance
-outbound  : allow all traffic to public internet through nat gateway
+inbound   : allow ping and ssh from the frontend bastion host
+outbound  : allow all traffic to public internet using the NAT Gateway
 outbound  : allow ping and ssh to fe-instance-02 and fe-instacne-03
 ```
 
@@ -308,30 +322,30 @@ outbound  : allow ping and ssh to fe-instance-02 and fe-instacne-03
 For fe-instance-02:
 
 inbound   : allow ping and ssh from fe-instacne-01 
-outbound  : allow ping and ssh to be-instance-02 through vpc-peering-connection
+outbound  : allow ping and ssh to be-instance-02 through the vpc peering connection
 ```
 
 ```bash
 For fe-instance-03:
 
 inbound   : allow ping and ssh from fe-instacne-01 
-outbound  : allow ping and ssh to be-instance-03 through vpc-peering-connection
+outbound  : allow ping and ssh to be-instance-03 through the vpc peering connection
 ```
 
 **🔒 Security group for backend instances**
 ```bash
 For backend bastion host:
 
-inbound   : allow ping and ssh to be-bastion-host from public through internet gateway
-outbound  : allow all traffic to internet through internet gateway
+inbound   : allow ping and ssh to be-bastion-host from any public IP using the Internet Gateway
+outbound  : allow all traffic to internet using the Internet Gateway
 outbound  : allow ping and ssh to be-instance-01 
 ```
 
 ```bash
 For be-instance-01:
 
-inbound   : allow ping and ssh from backend bastion host instance
-outbound  : allow all traffic to public internet through nat gateway
+inbound   : allow ping and ssh from the backend bastion host
+outbound  : allow all traffic to public internet using the NAT Gateway
 outbound  : allow ping and ssh to be-instance-02 and be-instacne-03
 ```
 
@@ -339,63 +353,60 @@ outbound  : allow ping and ssh to be-instance-02 and be-instacne-03
 For be-instance-02:
 
 inbound   : allow ping and ssh from be-instacne-01 
-outbound  : allow ping and ssh to fe-instance-02 through vpc-peering-connection
+outbound  : allow ping and ssh to fe-instance-02 through the vpc peering connection
 ```
 
 ```bash
 For be-instance-03:
 
 inbound   : allow ping and ssh from be-instacne-01 
-outbound  : allow ping and ssh to fe-instance-03 through vpc-peering-connection
+outbound  : allow ping and ssh to fe-instance-03 through the vpc peering connection
 ```
 ⚙️ Terraform deployment steps
 
 ```bash
-- terraform init                ==>> To initialize terraform backends
-- terraform plan                ==>> To check and confirm resource which we want to apply
-- terrform apply --auto approve ==>> It helps to run and create resources on providers
+- terraform init                ==>> To initialize terraform backend
+- terraform plan                ==>> To generate execution plan to check configuration of resources
+- terrform apply --auto approve ==>> To deploy infrastructure across multiple resources providers
 ```
-**🎯 Proof results based on route table and security group**
+**🎯 Verification based on route tables and security groups**
 
-_**There are instances list which have been running on frontend VPC.**___
+_**These are EC2 instances on frontend VPC.**___
 
 ![fe-instances](./assets/fe-instance-lists.png)
 
-**_There are instances list which have been running on backend VPC._**
+**_These are EC2 instances on backend VPC._**
 
 ![be-instances](./assets/be-instance-list.png)
 
-_**⭐ Testing communication for fronted instacnes**_
+_**⭐ Testing communication on front-end instances**_
 
-**_1.  Access fe-bastion host via ssh_**
+**_1. SSH access to fe-bastion host_**
 
 ![fe-bastion](./assets/access-to-fe-bastion-host-1.png)
 
-**_2. fe-bastion-host tests connection to public internet and fe-instance-01 and try to access fe-instance-01 via ssh_**
+**_2. Ping public IP from fe-bastion-host, and ping and SSH to fe-instance-01_**
 
 ![fe-instance-01](./assets/fe-bastion.png)
 
-_**3. fe-instacne-01 can ping frontend private instances and can access those instances via ssh**_
+_**3. Ping and SSH to private frontend instances from fe-instance-01**_
 
 ![fe-instance-01-1](./assets/fe-instance-01-1.png)
 
 ![fe-instance-01-2](./assets/fe-instance01-2.png)
 
-_**4. fe-instance-02 should be ping to be-instance-02 and access it via ssh**_
+_**4. Ping and SSH to be-instance-02 from fe-instance-02**_
 
 ![fe-instance-02](./assets/fe-instance-02-1.png)
 
-_**5. fe-instance-03 should be ping to be-instance-03 and can access it by ssh**_
+_**5. Ping and SSH to be-instance-03 from fe-instance-03**_
 
 ![fe-instane-03](./assets/fe-instance-03-1.png)
 
-_**We can test ping and ssh for backend instacnes above steps as per security group and route repectively.**_
+_**Steps for ping and SSH to backend instances as configured in security groups and route tables, can be verified in a similar fashion.**_
 
-_**⚠️ Clean up all resources after complete tasks**_
+_**⚠️ Delete all resources once finished**_
 
 ```bash
 -   terraform destroy --auto-approve
 ```
-
-
-
