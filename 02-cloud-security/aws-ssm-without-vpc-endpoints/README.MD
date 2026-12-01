@@ -4,6 +4,14 @@ AWS SSM Project 02 : Using NAT Gateway and Internet Gateway instead of VPC endpo
 
 This project demostrates how we can access EC2 instance in private subnets over AWS System Manager through IGW and NAT GW.
 
+## Problem
+
+EC2 instances in private subnets need to communicate with the public AWS Systems Manager service endpoints to register and establish Session Manager sessions. These instances have no public IP addresses, and this project does not use VPC endpoints for SSM.
+
+## Solution
+
+Use a NAT Gateway in a public subnet, with that subnet connected to the internet through an Internet Gateway. Route outbound traffic from the private subnets through the NAT Gateway, attach the `AmazonSSMManagedInstanceCore` role to the EC2 instances, and allow outbound HTTPS traffic. Administrators can then connect with Session Manager while the instances remain in private subnets without public IP addresses.
+
 ✅ Architecture Overview
 
 ![ssm_no_endpoint](./assets/ssm_without_vpcendpoints.drawio.png)
