@@ -1,7 +1,7 @@
 # Create GitLab OIDC and IAM role
 
 resource "aws_iam_openid_connect_provider" "gitlab" {
-  url = "https://gitlab.com"
+  url = "https://token.actions.githubusercontent.com"
 
   client_id_list = [
     "sts.amazonaws.com"
