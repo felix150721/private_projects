@@ -1,0 +1,16 @@
+# Istio Egress Gateway
+# Internal-only Service
+
+# No "profile" here: "minimal" is an istioctl-only profile and the Helm
+# gateway chart rejects it ("unknown profile minimal").
+
+# global:
+#   platform: eks
+
+name: istio-egressgateway
+
+labels:
+  istio: egressgateway
+
+service:
+  type: ClusterIP

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: curl-plaintext
+  namespace: mtls-test
+  labels:
+    app: curl-plaintext
+  annotations:
+    sidecar.istio.io/inject: "false"
+spec:
+  containers:
+  - name: curl
+    image: curlimages/curl:8.12.1
+    command: ["sleep", "36000"]

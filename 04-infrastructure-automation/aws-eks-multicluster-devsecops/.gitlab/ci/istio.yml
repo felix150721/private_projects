@@ -1,0 +1,329 @@
+# =========================================================
+# ISTIO INSTALLATION - AWS EKS
+# Helm chart version: 1.32.0
+# =========================================================
+
+.istio_common:
+  stage: app_deploy
+
+  image: alpine:3.24
+
+  tags:
+    - ec2-terraform
+
+  variables:
+    AWS_REGION: "us-east-1"
+    AWS_DEFAULT_REGION: "us-east-1"
+    AWS_EC2_METADATA_DISABLED: "true"
+    ISTIO_VERSION: "1.32.0"
+
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: sts.amazonaws.com
+
+  before_script:
+    # Install required CLI tools
+    - apk add --no-cache aws-cli kubectl helm ca-certificates
+
+    # Authenticate to AWS using GitLab OIDC
+    - ': "${AWS_ISTIO_ADMIN_ROLE_ARN:?Missing Istio admin role}"'
+    - export AWS_ROLE_ARN="$AWS_ISTIO_ADMIN_ROLE_ARN"
+    - export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_PROJECT_DIR/.istio-token"
+    - printf '%s' "$GITLAB_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+    - chmod 600 "$AWS_WEB_IDENTITY_TOKEN_FILE"
+
+    # Authenticate to EKS
+    - export KUBECONFIG="$CI_PROJECT_DIR/.kube/config"
+    - mkdir -p "$CI_PROJECT_DIR/.kube"
+    - aws sts get-caller-identity
+    - |
+      aws eks update-kubeconfig \
+        --name ecommerce-dev-eks \
+        --region "$AWS_REGION"
+
+    # Check supported Kubernetes server version
+    - |
+      EKS_VERSION="$(aws eks describe-cluster \
+        --name ecommerce-dev-eks \
+        --query 'cluster.version' \
+        --output text)"
+
+      echo "EKS Kubernetes version: $EKS_VERSION"
+
+      case "$EKS_VERSION" in
+        1.33|1.34|1.35|1.36|1.37)
+          echo "Supported by Istio 1.32"
+          ;;
+        *)
+          echo "Unsupported Kubernetes version"
+          exit 1
+          ;;
+      esac
+
+    # Confirm cluster-level installation permission
+    - |
+      kubectl auth can-i create \
+        customresourcedefinitions.apiextensions.k8s.io \
+        | grep -qx yes
+
+    # Official Istio Helm repository
+    - helm repo add istio https://blob.istio.io/istio-release/charts
+    - helm repo update istio
+    - helm show chart istio/istiod --version "$ISTIO_VERSION" >/dev/null
+
+  after_script:
+    - rm -f "$CI_PROJECT_DIR/.istio-token"
+    - rm -rf "$CI_PROJECT_DIR/.kube"
+
+  resource_group: ecommerce-dev-istio-install
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $RUN_DESTROY == "NO"'
+      when: manual
+      allow_failure: true
+    - when: never
+
+
+# =========================================================
+# JOB 1 - INSTALL ISTIO BASE (CRDs)
+# =========================================================
+
+istio_base_install:
+  extends: .istio_common
+
+  manual_confirmation: "Install Istio base CRDs on EKS?"
+
+  script:
+    - |
+      if kubectl get crd virtualservices.networking.istio.io \
+          >/dev/null 2>&1; then
+        if ! helm status istio-base -n istio-system \
+            >/dev/null 2>&1; then
+          echo "Existing Istio CRDs detected."
+          echo "Review ownership before installation."
+          exit 1
+        fi
+      fi
+
+    # Validate Helm chart before installing
+    - |
+      helm template istio-base istio/base \
+        --version "$ISTIO_VERSION" \
+        --namespace istio-system \
+        --set defaultRevision=default \
+        > /dev/null
+
+    # Install Istio base
+    - |
+      helm upgrade --install istio-base istio/base \
+        --version "$ISTIO_VERSION" \
+        --namespace istio-system \
+        --create-namespace \
+        --set defaultRevision=default \
+        --wait \
+        --timeout 10m
+
+    # Verify installation
+    - helm status istio-base -n istio-system
+    - kubectl get crd virtualservices.networking.istio.io
+
+
+# =========================================================
+# JOB 2 - INSTALL ISTIOD CONTROL PLANE
+# =========================================================
+
+istiod_install:
+  extends: .istio_common
+
+  manual_confirmation: "Install the Istio control plane?"
+
+  script:
+    # Istio base must already be installed
+    - helm status istio-base -n istio-system
+
+    - |
+      helm upgrade --install istiod istio/istiod \
+        --version "$ISTIO_VERSION" \
+        --namespace istio-system \
+        --values istio/control-plane/values.yaml \
+        --wait \
+        --atomic \
+        --timeout 10m
+
+    - kubectl rollout status deployment/istiod -n istio-system --timeout=300s
+    - kubectl get pods -n istio-system
+
+
+# =========================================================
+# JOB 3 - INSTALL INGRESS GATEWAY
+# =========================================================
+
+istio_ingress_install:
+  extends: .istio_common
+
+  manual_confirmation: "Install internal Istio Ingress Gateway?"
+
+  script:
+    - helm status istiod -n istio-system
+
+    - |
+      helm upgrade --install istio-ingressgateway istio/gateway \
+        --version "$ISTIO_VERSION" \
+        --namespace istio-ingress \
+        --create-namespace \
+        --values istio/ingress/values.yaml \
+        --wait \
+        --atomic \
+        --timeout 10m
+
+    - kubectl rollout status deployment/istio-ingressgateway -n istio-ingress --timeout=300s
+    - kubectl get pods,svc -n istio-ingress
+
+
+# =========================================================
+# JOB 4 - INSTALL EGRESS GATEWAY
+# =========================================================
+
+istio_egress_install:
+  extends: .istio_common
+
+  manual_confirmation: "Install internal Istio Egress Gateway?"
+
+  script:
+    - helm status istiod -n istio-system
+
+    - |
+      helm upgrade --install istio-egressgateway istio/gateway \
+        --version "$ISTIO_VERSION" \
+        --namespace istio-egress \
+        --create-namespace \
+        --values istio/egress/values.yaml \
+        --wait \
+        --atomic \
+        --timeout 10m
+
+    - kubectl rollout status deployment/istio-egressgateway -n istio-egress --timeout=300s
+    - kubectl get pods,svc -n istio-egress
+
+# =====================================================
+# ENABLE ISTIO SIDECARS
+# Frontend and Product Service
+# =====================================================
+
+istio_mesh_frontend_product:
+  extends: .istio_common
+
+  manual_confirmation: "Enable Istio sidecars on Frontend and Product?"
+
+  script:
+    # Step 1: Verify control plane
+    - kubectl rollout status deployment/istiod -n istio-system --timeout=180s
+
+    # Step 2: Verify application deployments
+    - kubectl get deployment frontend -n ecommerce-frontend
+    - kubectl get deployment product-service -n ecommerce-product
+
+    # Step 3: Review existing security policies and labels
+    - kubectl get peerauthentication -A
+    - kubectl get namespace ecommerce-frontend ecommerce-product --show-labels
+
+    # Step 4: Enable automatic sidecar injection
+    - kubectl label namespace ecommerce-product istio-injection=enabled --overwrite
+    - kubectl label namespace ecommerce-frontend istio-injection=enabled --overwrite
+
+    # Step 5: Restart Product first
+    - kubectl rollout restart deployment/product-service -n ecommerce-product
+    - kubectl rollout status deployment/product-service -n ecommerce-product --timeout=300s
+
+    # Step 6: Restart Frontend
+    - kubectl rollout restart deployment/frontend -n ecommerce-frontend
+    - kubectl rollout status deployment/frontend -n ecommerce-frontend --timeout=300s
+
+    # Step 7: Verify injected pods
+    - kubectl get pods -n ecommerce-product
+    - kubectl get pods -n ecommerce-frontend
+
+
+
+# =====================================================
+# ENABLE ISTIO SIDECARS
+# Cart, Order, Payment and User Service
+# =====================================================
+
+istio_mesh_backend_services:
+  extends: .istio_common
+
+  manual_confirmation: "Enable Istio sidecars on Cart, Order, Payment and User?"
+
+  script:
+    # Step 1: Verify control plane
+    - kubectl rollout status deployment/istiod -n istio-system --timeout=180s
+
+    # Step 2: Verify application deployments
+    - kubectl get deployment cart-service -n ecommerce-cart
+    - kubectl get deployment order-service -n ecommerce-order
+    - kubectl get deployment payment-service -n ecommerce-payment
+    - kubectl get deployment user-service -n ecommerce-user
+
+    # Step 3: Review existing security policies and labels
+    - kubectl get peerauthentication -A
+    - kubectl get namespace ecommerce-cart ecommerce-order ecommerce-payment ecommerce-user --show-labels
+
+    # Step 4: Enable automatic sidecar injection
+    - kubectl label namespace ecommerce-cart istio-injection=enabled --overwrite
+    - kubectl label namespace ecommerce-order istio-injection=enabled --overwrite
+    - kubectl label namespace ecommerce-payment istio-injection=enabled --overwrite
+    - kubectl label namespace ecommerce-user istio-injection=enabled --overwrite
+
+    # Step 5: Restart in dependency order (cart -> product, order -> cart, payment -> order)
+    - kubectl rollout restart deployment/cart-service -n ecommerce-cart
+    - kubectl rollout status deployment/cart-service -n ecommerce-cart --timeout=300s
+    - kubectl rollout restart deployment/order-service -n ecommerce-order
+    - kubectl rollout status deployment/order-service -n ecommerce-order --timeout=300s
+    - kubectl rollout restart deployment/payment-service -n ecommerce-payment
+    - kubectl rollout status deployment/payment-service -n ecommerce-payment --timeout=300s
+    - kubectl rollout restart deployment/user-service -n ecommerce-user
+    - kubectl rollout status deployment/user-service -n ecommerce-user --timeout=300s
+
+    # Step 6: Verify injected pods (READY should show 2/2)
+    - kubectl get pods -n ecommerce-cart
+    - kubectl get pods -n ecommerce-order
+    - kubectl get pods -n ecommerce-payment
+    - kubectl get pods -n ecommerce-user
+
+
+# =====================================================
+# ISTIO OBSERVABILITY
+# Prometheus + Grafana
+# =====================================================
+
+istio_observability_install:
+  extends: .istio_common
+
+  manual_confirmation: "Install internal Prometheus and Grafana for Istio?"
+
+  script:
+    # Verify Istio control plane
+    - kubectl rollout status deployment/istiod -n istio-system --timeout=180s
+
+    # Avoid overwriting existing monitoring installations
+    - |
+      for svc in prometheus grafana; do
+        if kubectl get svc "$svc" -n istio-system >/dev/null 2>&1; then
+          echo "Existing $svc Service detected in istio-system."
+          echo "Review current installation before proceeding."
+          exit 1
+        fi
+      done
+
+    # Install Prometheus
+    - kubectl apply -f istio/observability/prometheus.yaml
+    - kubectl rollout status deployment/prometheus -n istio-system --timeout=300s
+
+    # Install Grafana with Istio dashboards
+    - kubectl apply -f istio/observability/grafana.yaml
+    - kubectl rollout status deployment/grafana -n istio-system --timeout=300s
+
+    # Verify
+    - kubectl get deployments -n istio-system
+    - kubectl get svc prometheus grafana -n istio-system

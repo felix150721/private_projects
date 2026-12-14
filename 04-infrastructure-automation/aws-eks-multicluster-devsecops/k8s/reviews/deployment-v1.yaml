@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reviews-v1
+  namespace: reviews
+  labels:
+    app: reviews
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: reviews
+      version: v1
+  template:
+    metadata:
+      labels:
+        app: reviews
+        version: v1
+    spec:
+      serviceAccountName: reviews-sa
+
+      containers:
+        - name: reviews
+          image: 122610519603.dkr.ecr.us-east-1.amazonaws.com/ecommerce-dev/reviews-v1:1.20.3
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 9080
+
+          env:
+            - name: LOG_DIR
+              value: "/tmp/logs"
+
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+
+          startupProbe:
+            tcpSocket:
+              port: 9080
+            periodSeconds: 5
+            failureThreshold: 30
+
+          readinessProbe:
+            tcpSocket:
+              port: 9080
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: 9080
+            periodSeconds: 20
+
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+
+            - name: wlp-output
+              mountPath: /opt/ibm/wlp/output
+
+      volumes:
+        - name: tmp
+          emptyDir: {}
+
+        - name: wlp-output
+          emptyDir: {}

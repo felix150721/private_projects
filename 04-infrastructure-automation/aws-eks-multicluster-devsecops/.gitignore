@@ -1,0 +1,24 @@
+
+# Local Terraform state
+**/*.tfstate
+**/*.tfstate.*
+
+# Terraform working directories
+**/.terraform/
+
+# Terraform plan files
+**/*.tfplan
+
+# Local overrides
+*.tfvars
+*.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+
+# Credentials
+.env
+.aws-oidc-token
+
+# Crash logs
+crash.log
+crash.*.log

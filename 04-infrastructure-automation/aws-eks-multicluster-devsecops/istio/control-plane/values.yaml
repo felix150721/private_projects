@@ -1,0 +1,11 @@
+
+# Istio Control Plane
+# AWS EKS E-Commerce Dev Environment
+
+# profile: minimal
+
+# global:
+#   platform: eks
+
+meshConfig:
+  accessLogFile: /dev/stdout # This is the standard output of Linux container for request/response traffic information from Envoy proxies so that we can view them by "kubectl logs" command

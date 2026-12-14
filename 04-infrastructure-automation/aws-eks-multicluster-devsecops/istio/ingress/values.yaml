@@ -1,0 +1,16 @@
+# Istio Ingress Gateway
+# Internal only - no AWS public Load Balancer
+
+# No "profile" here: "minimal" is an istioctl-only profile and the Helm
+# gateway chart rejects it ("unknown profile minimal").
+
+# global:
+#   platform: eks
+
+name: istio-ingressgateway
+
+labels:
+  istio: ingressgateway
+
+service:
+  type: ClusterIP

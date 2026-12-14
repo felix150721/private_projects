@@ -1,0 +1,62 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: productpage-v1
+  namespace: productpage
+  labels:
+    app: productpage
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: productpage
+      version: v1
+  template:
+    metadata:
+      labels:
+        app: productpage
+        version: v1
+    spec:
+      serviceAccountName: productpage-sa
+
+      containers:
+        - name: productpage
+          image: 122610519603.dkr.ecr.us-east-1.amazonaws.com/ecommerce-dev/productpage:1.20.3
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 9080
+
+          env:
+            - name: DETAILS_HOSTNAME
+              value: "details.details.svc.cluster.local"
+
+            - name: REVIEWS_HOSTNAME
+              value: "reviews.reviews.svc.cluster.local"
+
+            - name: RATINGS_HOSTNAME
+              value: "ratings.ratings.svc.cluster.local"
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 9080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 9080
+            initialDelaySeconds: 15
+            periodSeconds: 20

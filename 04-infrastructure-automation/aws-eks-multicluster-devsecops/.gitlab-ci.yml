@@ -1,0 +1,277 @@
+spec:
+  inputs:
+    cleanup:
+      description: "Select YES to prepare Terraform destroy"
+      type: string
+      options:
+        - "NO"
+        - "YES"
+      default: "NO"
+
+---
+
+include:
+  - local: ".gitlab/ci/product-service.yml"
+  - local: ".gitlab/ci/product-deploy.yml"
+  - local: ".gitlab/ci/cart-service.yml"
+  - local: ".gitlab/ci/cart-deploy.yml"
+  - local: ".gitlab/ci/user-service.yml"
+  - local: ".gitlab/ci/user-deploy.yml"
+  - local: ".gitlab/ci/order-service.yml"
+  - local: ".gitlab/ci/order-deploy.yml"
+  - local: ".gitlab/ci/payment-service.yml"
+  - local: ".gitlab/ci/payment-deploy.yml"
+  - local: ".gitlab/ci/frontend-service.yml"
+  - local: ".gitlab/ci/frontend-deploy.yml"
+  - local: ".gitlab/ci/istio.yml"
+stages:
+  - app_test
+  - app_build
+  - app_deploy
+  - validate
+  - oidc_test
+  - plan
+  - apply
+  - destroy_plan
+  - destroy_apply
+
+variables:
+  TF_ROOT: "terraform/environments/dev" # Path to the Terraform configuration directory
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  AWS_REGION: "us-east-1"
+  AWS_DEFAULT_REGION: "us-east-1"
+  AWS_EC2_METADATA_DISABLED: "true" # Disable EC2 metadata service to avoid accidental usage in CI/CD because we are using OIDC for authentication
+  RUN_DESTROY: "$[[ inputs.cleanup ]]"
+
+# Common Terraform job configuration
+.terraform_aws:
+  image:
+    name: hashicorp/terraform:1.14.0 # Use a specific version of Terraform for consistency
+    entrypoint: [""] #GitLab CI/CD will use a Docker image containing the Terraform CLI and overrides the image's default entrypoint, allowing GitLab to execute its normal job script.
+
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: sts.amazonaws.com
+
+  before_script:
+    - export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_PROJECT_DIR/.aws-oidc-token"
+    - printf '%s' "$GITLAB_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+    - cd "$TF_ROOT"
+    - terraform init -reconfigure -backend-config="bucket=$TF_STATE_BUCKET"
+
+  after_script:
+    - rm -f "$CI_PROJECT_DIR/.aws-oidc-token"
+
+# 1. Validate Terraform configuration
+terraform_validate:
+  stage: validate
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  image:
+    name: hashicorp/terraform:1.14.0
+    entrypoint: [""]
+
+  script:
+    - cd "$TF_ROOT"
+    - terraform fmt -check -recursive
+    - terraform init -backend=false
+    - terraform validate
+
+  rules:
+    - if: '"$[[ inputs.cleanup ]]" == "NO" && $CI_COMMIT_BRANCH == "main"'
+      when: on_success
+    - when: never
+
+# 2. Verify GitLab OIDC authentication
+aws_oidc_test:
+  stage: oidc_test
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  image:
+    name: public.ecr.aws/aws-cli/aws-cli:latest
+    entrypoint: [""]
+
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: sts.amazonaws.com
+
+  script:
+    - export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_PROJECT_DIR/.aws-oidc-token"
+    - printf '%s' "$GITLAB_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+    - aws sts get-caller-identity
+    - aws s3api head-bucket --bucket "$TF_STATE_BUCKET"
+    - rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE"
+
+  rules:
+    - if: '"$[[ inputs.cleanup ]]" == "NO" && $CI_COMMIT_BRANCH == "main"'
+      when: on_success
+    - when: never
+
+# 3. Generate Terraform execution plan
+terraform_plan:
+  stage: plan
+  extends: .terraform_aws
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  script:
+    - terraform plan -out=tfplan #This calculates Terraform's proposed changes and saves them to a file called tfplan and artifacts tells GitLab to save the tfplan file temporarily so the apply job can use it.
+
+  artifacts:
+    paths:
+      - terraform/environments/dev/tfplan
+    expire_in: 1 hour
+    access: maintainer
+
+  resource_group: ecommerce-dev-terraform
+
+  rules:
+    - if: '"$[[ inputs.cleanup ]]" == "NO" && $CI_COMMIT_BRANCH == "main"'
+      when: on_success
+    - when: never
+
+# 4. Apply approved Terraform plan
+terraform_apply:
+  stage: apply
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  extends: .terraform_aws
+
+  script:
+    - terraform apply tfplan #This applies the approved Terraform plan/Execute the saved plan
+
+#Download the plan artifact from the plan job
+  needs:
+    - job: terraform_plan
+      artifacts: true
+
+  resource_group: ecommerce-dev-terraform # Assign the job to a resource group and Coordinate Terraform execution jobs
+
+  when: manual #This means that the job will not run automatically after the plan job completes. Instead, it will require a manual trigger from a user with appropriate permissions in GitLab. This is a safety measure to ensure that changes are reviewed and approved before being applied to the infrastructure.
+  allow_failure: false #This means that the job will fail if any of the steps in the script fail.
+
+  rules:
+    - if: '"$[[ inputs.cleanup ]]" == "NO" && $CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: false
+    - when: never
+
+# Generate a destroy plan for the development environment.
+terraform_destroy_plan:
+  stage: destroy_plan
+  extends: .terraform_aws
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  script:
+    - terraform plan -destroy -out=destroy.tfplan #This generates a Terraform execution plan for destroying the resources managed by Terraform in the development environment. The plan is saved to a file called destroy.tfplan, which can be reviewed before applying the destruction.
+    - terraform show -no-color destroy.tfplan #This command displays the contents of the destroy.tfplan file in a human-readable format without any color codes. It allows you to review the planned destruction actions before proceeding.
+
+  artifacts:
+    paths:
+      - terraform/environments/dev/destroy.tfplan #This specifies that the destroy.tfplan file should be saved as an artifact, making it available for download and review in GitLab. Artifacts are temporary files that can be accessed after a job completes.
+    expire_in: 1 hour #This sets the expiration time for the artifact to 1 hour, after which it will be automatically deleted from GitLab's storage.
+    access: maintainer
+
+  resource_group: ecommerce-dev-terraform # Assign the job to a resource group and Coordinate Terraform execution jobs
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "main" && "$[[ inputs.cleanup ]]" == "YES"' #This rule specifies that the job will only run if the pipeline is triggered from the GitLab web interface, cleanup is set to "YES", and the commit branch is "main". This ensures that the destroy plan is generated only under specific conditions, preventing accidental destruction of resources.
+      when: manual #This means the destroy plan requires manual approval before running. It does not delete resources.
+      allow_failure: false
+    - when: never #This means that the job will not run under any other conditions, effectively disabling it unless the specified conditions are met. It acts as a safeguard to prevent unintended execution of the destroy plan.
+
+# Execute the reviewed destroy plan after manual approval.
+terraform_destroy_apply:
+  stage: destroy_apply
+  tags:
+    - ec2-terraform #This tag is used to specify that the job should run on a GitLab Runner that has been tagged with "ec2-terraform". It helps in selecting the appropriate runner for executing Terraform jobs, ensuring that the job runs in an environment that meets the necessary requirements for Terraform execution.
+  extends: .terraform_aws
+
+  needs:
+    - job: terraform_destroy_plan #This specifies that the terraform_destroy_apply job depends on the successful completion of the terraform_destroy_plan job. It ensures that the destroy plan is generated and available before attempting to apply it.
+      artifacts: true #This indicates that the terraform_destroy_apply job requires access to the artifacts (in this case, the destroy.tfplan file) produced by the terraform_destroy_plan job. It allows the apply job to use the generated plan for execution.
+
+  script:
+    - terraform apply -input=false destroy.tfplan #This command applies the destroy plan generated in the previous job. The -input=false flag prevents Terraform from prompting for user input during execution, ensuring that the job runs non-interactively in the CI/CD pipeline.
+
+  resource_group: ecommerce-dev-terraform
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "main" && "$[[ inputs.cleanup ]]" == "YES"'
+      when: manual
+      allow_failure: false
+    - when: never
+
+  manual_confirmation: "Delete all Terraform-managed development resources?"
+
+ec2_runner_smoke_test:
+  stage: validate
+  image:
+    name: hashicorp/terraform:1.14.0
+    entrypoint: [""]
+  tags:
+    - ec2-terraform
+  needs: []
+  script:
+    - 'echo "Runner: $CI_RUNNER_DESCRIPTION"'
+    - terraform version
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $RUN_DESTROY == "NO"'
+      when: manual
+      allow_failure: true
+
+# ====================================================
+# Terraform State Unlock - Manual Recovery
+# ====================================================
+
+# terraform_state_unlock:
+#   stage: validate
+
+#   tags:
+#     - ec2-terraform
+
+#   image:
+#     name: hashicorp/terraform:1.14.0
+#     entrypoint: [""]
+
+#   variables:
+#     TF_ROOT: "terraform/environments/dev"
+#     TF_IN_AUTOMATION: "true"
+#     TF_INPUT: "false"
+#     AWS_DEFAULT_REGION: "us-east-1"
+#     AWS_EC2_METADATA_DISABLED: "true"
+
+#   id_tokens:
+#     GITLAB_OIDC_TOKEN:
+#       aud: sts.amazonaws.com
+
+#   before_script:
+#     # Use our existing GitLab Terraform IAM role
+#     - export AWS_ROLE_ARN="arn:aws:iam::122610519603:role/gitlab-ecommerce-terraform-dev"
+
+#     # GitLab OIDC authentication
+#     - export AWS_WEB_IDENTITY_TOKEN_FILE="$CI_PROJECT_DIR/.unlock-token"
+#     - printf '%s' "$GITLAB_OIDC_TOKEN" > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+#     - chmod 600 "$AWS_WEB_IDENTITY_TOKEN_FILE"
+
+#     # Initialize the SAME S3 backend
+#     - cd "$TF_ROOT"
+#     - ': "${TF_STATE_BUCKET:?Missing TF_STATE_BUCKET}"'
+#     - terraform init -reconfigure -backend-config="bucket=$TF_STATE_BUCKET"
+
+#   script:
+#     # Use the lock ID shown in the failed Terraform job
+#     - terraform force-unlock -force f0fa5e38-4be9-b75c-bcaa-16120ee302a3
+
+#   after_script:
+#     - rm -f "$CI_PROJECT_DIR/.unlock-token"
+
+#   resource_group: ecommerce-dev-terraform
+
+#   rules:
+#     - if: '$CI_COMMIT_BRANCH == "main" && $RUN_DESTROY == "NO"'
+#       when: manual
+#       allow_failure: true
+#     - when: never
+
+#   manual_confirmation: "Confirm all Terraform jobs are stopped and unlock the stale state?"
