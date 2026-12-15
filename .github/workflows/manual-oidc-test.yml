@@ -174,5 +174,82 @@ jobs:
 
           print("\nSTS Authentication Successful")
           PY
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import xml.etree.ElementTree as ET
+
+          ns = {
+              "sts": "https://sts.amazonaws.com/doc/2011-06-15/"
+          }
+
+          # Extract temporary AWS credentials
+          root = ET.fromstring(os.environ["STS_RESPONSE"])
+
+          credentials = root.find(".//sts:Credentials", ns)
+
+          access_key = credentials.findtext(
+              "sts:AccessKeyId", namespaces=ns
+          )
+
+          secret_key = credentials.findtext(
+              "sts:SecretAccessKey", namespaces=ns
+          )
+
+          session_token = credentials.findtext(
+              "sts:SessionToken", namespaces=ns
+          )
+
+          if not all([access_key, secret_key, session_token]):
+              raise RuntimeError("Missing AWS credentials")
+
+          print("=== AWS API REQUEST ===")
+          print("Action: GetCallerIdentity")
+          print("Endpoint: https://sts.us-east-1.amazonaws.com/")
+          print("Authentication: AWS Signature Version 4")
+          print("AccessKeyId: Received")
+          print("SecretAccessKey: Received")
+          print("SessionToken: Received")
+
+          # Pass credentials securely to curl via stdin
+          config = (
+              f'user = "{access_key}:{secret_key}"\n'
+              f'header = "X-Amz-Security-Token: {session_token}"\n'
+          )
+
+          # Send signed AWS API request
+          response = subprocess.check_output([
+              "curl",
+              "-fsS",
+              "--config", "-",
+              "--aws-sigv4", "aws:amz:us-east-1:sts",
+              "--data", "Action=GetCallerIdentity&Version=2011-06-15",
+              "https://sts.us-east-1.amazonaws.com/"
+          ], input=config, text=True)
+
+          # Decode AWS response
+          result = ET.fromstring(response)
+
+          print("\n=== AWS API RESPONSE ===")
+
+          for field in ["Account", "Arn", "UserId"]:
+              value = result.findtext(
+                  ".//sts:" + field, namespaces=ns
+              )
+              print(f"{field}: {value}")
+
+          expected = (
+              "arn:aws:sts::122610519603:assumed-role/"
+              "github-runner-dev/Manual-GitHub-"
+              + os.environ["GITHUB_RUN_ID"]
+          )
+
+          actual = result.findtext(".//sts:Arn", namespaces=ns)
+
+          if actual != expected:
+              raise RuntimeError("Unexpected AWS identity")
+
+          print("\nTemporary AWS credentials verified successfully")
+          PY
 
           unset RESPONSE JWT_TOKEN STS_RESPONSE
