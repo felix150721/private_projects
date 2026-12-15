@@ -148,7 +148,30 @@ jobs:
 
           print("Expiration:",
               result.findtext("sts:Credentials/sts:Expiration", namespaces=ns))
-          print("\nSTS Authentication Successful")
+          credentials = result.find("sts:Credentials", ns)
+
+          print("\n=== AWS TEMPORARY CREDENTIALS ===")
+
+          for field in [
+              "AccessKeyId",
+              "SecretAccessKey",
+              "SessionToken",
+              "Expiration"
+          ]:
+              value = credentials.findtext(
+                  "sts:" + field, namespaces=ns
+              )
+
+              if not value:
+                  raise RuntimeError(f"Missing credential: {field}")
+
+              if field == "Expiration":
+                  print(f"{field}: {value}")
+              else:
+                  print(f"{field}: [REDACTED]")
+                  print(f"  Length: {len(value)}")
+                  print("  Received: True")
+
           print("\nSTS Authentication Successful")
           PY
 
