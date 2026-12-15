@@ -1,0 +1,43 @@
+name: GitHub OIDC Authentication Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  oidc-test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+
+    steps:
+      - name: Step 1 - Verify OIDC availability
+        shell: bash
+        run: |
+          echo "Runner: $RUNNER_NAME"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Branch: $GITHUB_REF"
+          echo "Run ID: $GITHUB_RUN_ID"
+
+          if [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" && \
+                -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "OIDC token request is available"
+          else
+            echo "OIDC is not available"
+            exit 1
+          fi
+
+      - name: Step 2 - Assume AWS IAM Role
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::122610519603:role/github-runner-dev
+          aws-region: us-east-1
+          role-session-name: GitHub-${{ github.run_id }}
+          allowed-account-ids: "122610519603"
+
+      - name: Step 3 - Verify AWS Identity
+        shell: bash
+        run: |
+          aws sts get-caller-identity

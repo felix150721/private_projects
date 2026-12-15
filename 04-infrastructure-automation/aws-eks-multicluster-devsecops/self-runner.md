@@ -45,3 +45,62 @@ Runner Executor	              Docker
 Default Docker Image	        alpine:3.23
 Terraform Job Image	          hashicorp/terraform:1.14.0
 Application Build Image	      moby/buildkit:rootless
+
+
+# Intergation runner with Github
+
+Prepare GitHub Runner registration
+
+Navigate to Settings ---> Actions ---> Runner ---> New self-hosted runner
+
+Runner image        : Linnux
+Architecture	      : 64  
+Runner name	        : microservices-github-runner-dev
+Custom label        :microservices-dev
+Work folder	_work
+
+- GitHub Actions Runner Installation
+
+sudo useradd -m -s /bin/bash github-runner
+sudo -iu github-runner
+
+- Verification
+
+whoami
+pwd
+
+- Creating Gihub action runner directory
+
+mkdir -p ~/actions-runner
+cd ~/actions-runner
+
+- Download Runner software
+
+curl -o actions-runner-linux-x64-2.338.2.tar.gz -L https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-linux-x64-2.338.2.tar.gz
+
+- Extract runner package
+ 
+tar xzf actions-runner-linux-x64-*.tar.gz
+ls -la
+
+- Configuration
+
+./config.sh \
+  --url https://github.com/felix150721/private_projects \
+  --token CWRRKUDIT5CXVUYY4GSGQZLLED7TU \
+  --name microservices-github-runner-dev \
+  --labels microservices-dev \
+  --work _work \
+  --unattended
+
+- Updated workflow configuration
+runs-on: [self-hosted, Linux, X64, microservices-dev]
+
+- Configure Runner as a Service
+cd /home/github-runner/actions-runner
+
+- Install Runner service
+Change to root - sudo -i
+sudo ./svc.sh install github-runner
+./svc.sh start
+./svc.sh status
