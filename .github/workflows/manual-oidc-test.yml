@@ -1,0 +1,41 @@
+name: Manual OIDC Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  manual-oidc:
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: [self-hosted, Linux, X64, microservices-dev]
+
+    steps:
+      - name: Step 1 - Verify Runner
+        run: |
+          whoami
+          hostname
+
+      - name: Step 2 - Request JWT Token
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          JWT_TOKEN=$(printf '%s' "$RESPONSE" | python3 -c \
+            'import sys,json; print(json.load(sys.stdin)["value"])')
+
+          echo "::add-mask::$JWT_TOKEN"
+
+          test -n "$JWT_TOKEN"
+
+          echo "JWT token received successfully"
+          echo "JWT token length: ${#JWT_TOKEN}"
+
+          unset RESPONSE JWT_TOKEN
