@@ -148,9 +148,8 @@ jobs:
 
           print("Expiration:",
               result.findtext("sts:Credentials/sts:Expiration", namespaces=ns))
-
+          print("\nSTS Authentication Successful")
           print("\nSTS Authentication Successful")
           PY
 
           unset RESPONSE JWT_TOKEN STS_RESPONSE
-          print("\nSTS Authentication Successful")
