@@ -39,3 +39,44 @@ jobs:
           echo "JWT token length: ${#JWT_TOKEN}"
 
           unset RESPONSE JWT_TOKEN
+      - name: Step 3 - Decode JWT Token
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          JWT_TOKEN=$(printf '%s' "$RESPONSE" | python3 -c \
+            'import sys,json; print(json.load(sys.stdin)["value"])')
+
+          echo "::add-mask::$JWT_TOKEN"
+
+          export JWT_TOKEN
+
+          python3 - <<'PY'
+          import os
+          import json
+          import base64
+
+          token = os.environ["JWT_TOKEN"]
+
+          header, payload, signature = token.split(".")
+
+          def decode(part):
+              part += "=" * (-len(part) % 4)
+              return json.loads(base64.urlsafe_b64decode(part))
+
+          print("=== JWT HEADER ===")
+          print(json.dumps(decode(header), indent=4))
+
+          print("\n=== JWT PAYLOAD ===")
+          print(json.dumps(decode(payload), indent=4))
+
+          print("\n=== JWT SIGNATURE ===")
+          print("Signature present:", bool(signature))
+          print("Signature length:", len(signature))
+          PY
+
+          unset RESPONSE JWT_TOKEN
