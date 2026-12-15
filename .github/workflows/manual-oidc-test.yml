@@ -153,3 +153,4 @@ jobs:
           PY
 
           unset RESPONSE JWT_TOKEN STS_RESPONSE
+          print("\nSTS Authentication Successful")
