@@ -80,3 +80,76 @@ jobs:
           PY
 
           unset RESPONSE JWT_TOKEN
+      - name: Step 4 - Manual AWS STS Request
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Request a fresh GitHub JWT token
+          RESPONSE=$(curl -fsS \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+
+          JWT_TOKEN=$(printf '%s' "$RESPONSE" | python3 -c \
+            'import sys,json; print(json.load(sys.stdin)["value"])')
+
+          echo "::add-mask::$JWT_TOKEN"
+
+          echo "=== AWS STS REQUEST ==="
+          echo "Endpoint: https://sts.us-east-1.amazonaws.com/"
+          echo "Action: AssumeRoleWithWebIdentity"
+          echo "Role: github-runner-dev"
+          echo "Session: Manual-GitHub-${GITHUB_RUN_ID}"
+          echo "Duration: 900 seconds"
+          echo "JWT length: ${#JWT_TOKEN}"
+
+          # Submit JWT to AWS STS
+          STS_RESPONSE=$(printf '%s' "$JWT_TOKEN" | curl -fsS \
+            -X POST \
+            --data-urlencode "Action=AssumeRoleWithWebIdentity" \
+            --data-urlencode "Version=2011-06-15" \
+            --data-urlencode "RoleArn=arn:aws:iam::122610519603:role/github-runner-dev" \
+            --data-urlencode "RoleSessionName=Manual-GitHub-${GITHUB_RUN_ID}" \
+            --data-urlencode "DurationSeconds=900" \
+            --data-urlencode "WebIdentityToken@-" \
+            https://sts.us-east-1.amazonaws.com/)
+
+          export STS_RESPONSE
+
+          # Inspect response without revealing credentials
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.fromstring(os.environ["STS_RESPONSE"])
+
+          ns = {
+              "sts": "https://sts.amazonaws.com/doc/2011-06-15/"
+          }
+
+          result = root.find(
+              "sts:AssumeRoleWithWebIdentityResult", ns
+          )
+
+          if result is None:
+              raise RuntimeError("STS response result missing")
+
+          print("\n=== AWS STS RESPONSE ===")
+
+          for field in [
+              "SubjectFromWebIdentityToken",
+              "Audience",
+              "Provider"
+          ]:
+              print(field + ":", result.findtext("sts:" + field, namespaces=ns))
+
+          print("Assumed Role ARN:",
+              result.findtext("sts:AssumedRoleUser/sts:Arn", namespaces=ns))
+
+          print("Expiration:",
+              result.findtext("sts:Credentials/sts:Expiration", namespaces=ns))
+
+          print("\nSTS Authentication Successful")
+          PY
+
+          unset RESPONSE JWT_TOKEN STS_RESPONSE
