@@ -1,0 +1,46 @@
+name: Self-hosted Runner Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-test:
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: [self-hosted, Linux, X64, microservices-dev]
+
+    steps:
+      - name: Step 1 - Verify Runner Information
+        run: |
+          echo "Runner Name: $RUNNER_NAME"
+          echo "Runner OS: $RUNNER_OS"
+          echo "Runner Architecture: $RUNNER_ARCH"
+          echo "Repository: $GITHUB_REPOSITORY"
+
+      - name: Step 2 - Verify Linux Environment
+        run: |
+          whoami
+          hostname
+          pwd
+          uname -m
+
+      - name: Step 3 - Verify Installed Tools
+        run: |
+          for tool in docker aws terraform kubectl python3 git; do
+            echo "Checking $tool..."
+            if command -v "$tool" >/dev/null 2>&1; then
+              "$tool" --version || true
+            else
+              echo "$tool is not installed"
+            fi
+          done
+
+      - name: Step 4 - Verify Internet Connectivity
+        run: |
+          curl -fsS --max-time 20 \
+            https://api.github.com/zen
+          echo
+          echo "GitHub connectivity successful"
