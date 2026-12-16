@@ -12,7 +12,7 @@ terraform {
 provider "aws" {
   region              = var.aws_region
   allowed_account_ids = [var.aws_account_id]
-  profile = var.aws_profile
+  profile             = var.aws_profile
 }
 
 variable "aws_region" {
@@ -20,7 +20,7 @@ variable "aws_region" {
 }
 
 variable "aws_profile" {
-    type = string  
+  type = string
 }
 
 variable "aws_account_id" {
@@ -107,8 +107,8 @@ resource "aws_eip" "nat" {
 }
 
 resource "aws_nat_gateway" "runner" {
-  allocation_id      = aws_eip.nat.id
-  subnet_id          = aws_subnet.public.id
+  allocation_id     = aws_eip.nat.id
+  subnet_id         = aws_subnet.public.id
   connectivity_type = "public"
 
   depends_on = [aws_route_table_association.public]
@@ -206,16 +206,109 @@ resource "aws_instance" "runner" {
     set -euo pipefail
     export DEBIAN_FRONTEND=noninteractive
 
+    # ==========================================
+    # 1. Install base packages
+    # ==========================================
     apt-get update
-    apt-get install -y ca-certificates curl docker.io
 
+    apt-get install -y \
+      ca-certificates \
+      curl \
+      docker.io \
+      unzip \
+      gnupg \
+      lsb-release \
+      jq \
+      git \
+      python3
+
+    # ==========================================
+    # 2. Install GitLab Runner
+    # ==========================================
     curl -fsSL --retry 3 \
       https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh \
       -o /tmp/gitlab-runner-repo.sh
 
     bash /tmp/gitlab-runner-repo.sh
+
     apt-get install -y gitlab-runner
+
     systemctl enable --now docker gitlab-runner
+
+    # ==========================================
+    # 3. Install AWS CLI v2
+    # ==========================================
+    INSTALL_DIR=$(mktemp -d)
+
+    cd "$INSTALL_DIR"
+
+    curl -fsSL --retry 3 \
+      https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip \
+      -o awscliv2.zip
+
+    unzip -q awscliv2.zip
+
+    ./aws/install --update
+
+    cd /tmp
+    rm -rf -- "$INSTALL_DIR"
+
+    # ==========================================
+    # 4. Install Terraform
+    # ==========================================
+    curl -fsSL --retry 3 \
+      https://apt.releases.hashicorp.com/gpg \
+      | gpg --batch --yes --dearmor \
+      -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
+      > /etc/apt/sources.list.d/hashicorp.list
+
+    apt-get update
+    apt-get install -y terraform
+
+    # ==========================================
+    # 5. Install kubectl
+    # ==========================================
+    INSTALL_DIR=$(mktemp -d)
+
+    cd "$INSTALL_DIR"
+
+    KUBECTL_VERSION=$(curl -fsSL --retry 3 \
+      https://dl.k8s.io/release/stable-1.36.txt)
+
+    curl -fsSL --retry 3 \
+      "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" \
+      -o kubectl
+
+    curl -fsSL --retry 3 \
+      "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl.sha256" \
+      -o kubectl.sha256
+
+    echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+
+    install -o root -g root -m 0755 \
+      kubectl /usr/local/bin/kubectl
+
+    cd /tmp
+    rm -rf -- "$INSTALL_DIR"
+
+    # ==========================================
+    # 6. Verify installed tools
+    # ==========================================
+    echo "=== Installed Tools ==="
+
+    docker --version
+    gitlab-runner --version
+    aws --version
+    terraform version
+    kubectl version --client
+    python3 --version
+    git --version
+    jq --version
+
+    echo "Runner tool installation completed"
+
   EOF
 
   # The outbound route must be ready before first-boot package installation.

@@ -1,34 +1,36 @@
-
 output "vpc_id" {
-  description = "VPC ID"
-  value       = aws_vpc.main.id
+  value = aws_vpc.cluster-01-vpc.id
 }
 
 output "vpc_cidr" {
-  description = "VPC CIDR"
-  value       = aws_vpc.main.cidr_block
+  value = aws_vpc.cluster-01-vpc.cidr_block
+}
+
+output "internet_gateway_id" {
+  value = aws_internet_gateway.cluster-01-igw.id
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs"
-  value = [
-    for az in var.availability_zones :
-    aws_subnet.public[az].id
-  ]
+  value = aws_subnet.cluster-01-public[*].id
 }
 
 output "private_subnet_ids" {
-  description = "Private subnet IDs"
-  value = [
-    for az in var.availability_zones :
-    aws_subnet.private[az].id
-  ]
+  value = aws_subnet.cluster-01-private[*].id
 }
 
-output "nat_gateway_ids" {
-  description = "NAT Gateway IDs"
-  value = {
-    for az, nat in aws_nat_gateway.main :
-    az => nat.id
-  }
+output "nat_eip_public_ip" {
+  value = aws_eip.cluster-01-eip.public_ip
 }
+
+output "nat_gateway_id" {
+  value = aws_nat_gateway.cluster-01-nat.id
+}
+
+output "public_route_table_id" {
+  value = aws_route_table.cluster-01-public-rt.id
+}
+
+output "private_route_table_id" {
+  value = aws_route_table.cluster-01-private-rt.id
+}
+

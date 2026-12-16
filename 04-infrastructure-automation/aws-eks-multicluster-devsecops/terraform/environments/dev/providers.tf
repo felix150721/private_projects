@@ -1,4 +1,13 @@
 provider "aws" {
-  region = "us-east-1"
-  # profile = "demo-microservice" # We don't need to add profile here because our code run on GitLab CI/CD use OIDC + IAM role.
+  region = var.aws_region
+
+  allowed_account_ids = [var.aws_account_id]
+
+  default_tags {
+    tags = {
+      Project     = var.project_name
+      Environment = var.environment
+      ManagedBy   = "Terraform"
+    }
+  }
 }

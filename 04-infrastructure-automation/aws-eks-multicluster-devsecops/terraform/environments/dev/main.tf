@@ -1,90 +1,68 @@
+# ==========================================
+# VPC Module
+# ==========================================
+
 module "vpc" {
-  source = "../../modules/vpc" # To do: Change this to the correct path for your VPC module
+  source = "../../modules/vpc"
 
-  name     = "ecommerce-dev"
-  vpc_cidr = "10.0.0.0/16"
+  vpc_name = "cluster-01-vpc"
+  vpc_cidr = "10.10.0.0/16"
 
-  # Select only two Availability Zones and it will put the below values into modules/vpc/main.tf.
   availability_zones = [
     "us-east-1a",
     "us-east-1b"
   ]
-
-  public_subnet_cidrs = [
-    "10.0.1.0/24",
-    "10.0.2.0/24"
-  ]
-
-  private_subnet_cidrs = [
-    "10.0.11.0/24",
-    "10.0.12.0/24"
-  ]
-
-  single_nat_gateway = true
-
-  tags = {
-    Project     = "ecommerce-devsecops"
-    Environment = "dev"
-    ManagedBy   = "Terraform"
-  }
 }
+
+# ==========================================
+# ECR Module
+# ==========================================
 
 module "ecr" {
   source = "../../modules/ecr"
 
-  repository_names = [
-    "ecommerce-dev/productpage",
-    "ecommerce-dev/reviews-v1",
-    "ecommerce-dev/details",
-    "ecommerce-dev/ratings"
-  ]
+  ecr_prefix = "microservices-${var.environment}"
 
-  tags = {
-    Project     = "ecommerce-devsecops"
-    Environment = "dev"
-    ManagedBy   = "Terraform"
-  }
+  repository_names = [
+    "productpage",
+    "details",
+    "reviews-v1",
+    "ratings"
+  ]
 }
 
+# ==========================================
+# IAM Module
+# ==========================================
 
-# ============================================================
-# EKS MODULE
-# ============================================================
+module "iam" {
+  source = "../../modules/iam"
+
+  cluster_name = var.cluster_name
+}
+
+# ==========================================
+# EKS Module
+# ==========================================
 
 module "eks" {
   source = "../../modules/eks"
 
-  # EKS cluster configuration
-  cluster_name       = "ecommerce-dev-eks"
-  kubernetes_version = "1.36"
+  cluster_name     = var.cluster_name
+  cluster_role_arn = module.iam.cluster_role_arn
+  node_role_arn    = module.iam.node_role_arn
 
-  # IAM roles created during Terraform bootstrap
-  cluster_role_arn = var.eks_cluster_role_arn
-  node_role_arn    = var.eks_node_role_arn
+  private_subnet_ids = module.vpc.private_subnet_ids
 
-  # Use existing private subnets from the VPC module
-  subnet_ids = module.vpc.private_subnet_ids
+  public_access_cidrs = var.public_access_cidrs
 
-  # Kubernetes administrator identity
-  cluster_admin_principal_arn = var.cluster_admin_principal_arn
+  instance_types = ["t3.medium"]
 
-  # Limit public Kubernetes API access
-  public_access_cidrs = var.eks_public_access_cidrs
+  admin_principal_arn = var.admin_principal_arn
+  deploy_role_arn     = var.deploy_role_arn
 
-  # Worker node instance type
-  node_instance_types = ["t3.medium"]
-
-  # add-on
-  enable_coredns_addon    = var.enable_coredns_addon
-  enable_kube_proxy_addon = var.enable_kube_proxy_addon
-  enable_vpc_cni_addon    = var.enable_vpc_cni_addon
-
-  tags = {
-    Project     = "ecommerce-devsecops"
-    Environment = "dev"
-    ManagedBy   = "Terraform"
-  }
+  depends_on = [
+    module.vpc,
+    module.iam
+  ]
 }
-
-
-

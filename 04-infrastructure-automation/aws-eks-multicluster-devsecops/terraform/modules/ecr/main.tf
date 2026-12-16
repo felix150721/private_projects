@@ -1,22 +1,20 @@
 
-resource "aws_ecr_repository" "this" {
+resource "aws_ecr_repository" "cluster-01-ecr" {
   for_each = var.repository_names # Create ECR repositories for each name in the set
 
-  name = each.value # Set the repository name to the current value in the iteration
-
-  image_tag_mutability = "IMMUTABLE" # Set image tag mutability to IMMUTABLE to prevent overwriting existing tags
+  name                 = "${var.ecr_prefix}/${each.value}"
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
 
   image_scanning_configuration {
-    scan_on_push = true # Enable basic vulnerability scanning on image push
+    scan_on_push = true
   }
 
   encryption_configuration {
     encryption_type = "AES256"
   }
 
-  force_delete = false
-
-  tags = merge(var.tags, {
-    Name = each.value
-  })
+  tags = {
+    Name = "${var.ecr_prefix}/${each.value}"
+  }
 }

@@ -1,40 +1,55 @@
+# VPC Outputs
+
 output "vpc_id" {
-  description = "VPC ID"
-  value       = module.vpc.vpc_id
+  value = module.vpc.vpc_id
 }
 
 output "public_subnet_ids" {
-  description = "Public subnet IDs"
-  value       = module.vpc.public_subnet_ids
+  value = module.vpc.public_subnet_ids
 }
 
 output "private_subnet_ids" {
-  description = "Private subnet IDs"
-  value       = module.vpc.private_subnet_ids
+  value = module.vpc.private_subnet_ids
 }
 
-output "nat_gateway_ids" {
-  description = "NAT Gateway IDs"
-  value       = module.vpc.nat_gateway_ids
+output "nat_eip_public_ip" {
+  value = module.vpc.nat_eip_public_ip
 }
 
+# ECR Outputs
 
 output "ecr_repository_urls" {
-  description = "ECR repository URLs"
-  value       = module.ecr.repository_urls
+  value = module.ecr.repository_urls
 }
 
-output "ecr_repository_arns" {
-  description = "ECR repository ARNs"
-  value       = module.ecr.repository_arns
+# IAM Outputs
+
+output "cluster_role_arn" {
+  value = module.iam.cluster_role_arn
 }
 
-output "eks_cluster_name" {
-  description = "EKS cluster name"
-  value       = module.eks.cluster_name
+output "node_role_arn" {
+  value = module.iam.node_role_arn
 }
 
-output "eks_cluster_endpoint" {
-  description = "EKS cluster API endpoint"
-  value       = module.eks.cluster_endpoint
+# EKS Outputs
+
+output "cluster_name" {
+  value = module.eks.cluster_name
+}
+
+output "cluster_endpoint" {
+  value = module.eks.cluster_endpoint
+}
+
+output "cluster_version" {
+  value = module.eks.cluster_version
+}
+
+output "node_group_name" {
+  value = module.eks.node_group_name
+}
+
+output "addon_names" {
+  value = module.eks.addon_names
 }

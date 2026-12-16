@@ -1,11 +1,7 @@
-
-variable "repository_names" {
-  description = "Names of ECR repositories"
-  type        = set(string)
+variable "ecr_prefix" {
+  type = string
 }
 
-variable "tags" {
-  description = "Common AWS resource tags"
-  type        = map(string)
-  default     = {}
+variable "repository_names" {
+  type = set(string)
 }

@@ -1,168 +1,122 @@
-# This look at the variables supplied by your environments/dev/main.tf.
-locals {
-  # Map each subnet to its Availability Zone
-  subnet_map = {
-    for i, az in var.availability_zones :
-    az => {
-      public_cidr  = var.public_subnet_cidrs[i]
-      private_cidr = var.private_subnet_cidrs[i]
-    }
-  }
-
-  # Use one NAT in dev or one NAT per AZ
-  nat_zones = var.single_nat_gateway ? {
-    (var.availability_zones[0]) = true
-    } : {
-    for az in var.availability_zones : az => true
-  }
-}
-
-# -------------------------------------------------
-# 1. VPC
-# -------------------------------------------------
-
-resource "aws_vpc" "main" {
+# Cluster-01 VPC
+resource "aws_vpc" "cluster-01-vpc" {
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
 
-  tags = merge(var.tags, {
-    Name = "${var.name}-vpc"
-  })
+  tags = {
+    Name = var.vpc_name
+  }
 }
 
-# -------------------------------------------------
-# 2. Internet Gateway
-# -------------------------------------------------
+# Internet GW
+resource "aws_internet_gateway" "cluster-01-igw" {
+  vpc_id = aws_vpc.cluster-01-vpc.id
 
-resource "aws_internet_gateway" "main" {
-  vpc_id = aws_vpc.main.id
-
-  tags = merge(var.tags, {
-    Name = "${var.name}-igw"
-  })
+  tags = {
+    Name = "cluster-01-igw"
+  }
 }
 
-# -------------------------------------------------
-# 3. Public Subnets
-# -------------------------------------------------
+# public subnet
+resource "aws_subnet" "cluster-01-public" {
+  count = 2
 
-resource "aws_subnet" "public" {
-  for_each = local.subnet_map
+  vpc_id            = aws_vpc.cluster-01-vpc.id
+  cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index + 1) # Fmt - cidrsubnet(prefix, newbits, netnum) 10.10.0.0/16+8, netnum= from 0 - 1 / cidr_block = cidrsubnet(var.vpc_cidr, 8, count.index + 1) start from 1 - 2
+  availability_zone = var.availability_zones[count.index]
 
-  vpc_id                  = aws_vpc.main.id
-  cidr_block              = each.value.public_cidr
-  availability_zone       = each.key
-  map_public_ip_on_launch = true
-
-  tags = merge(var.tags, {
-    Name                     = "${var.name}-public-${each.key}"
-    "kubernetes.io/role/elb" = "1"
-  })
-}
-
-# -------------------------------------------------
-# 4. Private Subnets
-# -------------------------------------------------
-
-resource "aws_subnet" "private" {
-  for_each = local.subnet_map
-
-  vpc_id                  = aws_vpc.main.id
-  cidr_block              = each.value.private_cidr
-  availability_zone       = each.key
   map_public_ip_on_launch = false
 
-  tags = merge(var.tags, {
-    Name                              = "${var.name}-private-${each.key}"
+  tags = {
+    Name = "cluster-01-public-${count.index + 1}"
+
+    "kubernetes.io/role/elb" = "1"
+  }
+}
+
+# private subnet
+resource "aws_subnet" "cluster-01-private" {
+  count = 2
+
+  vpc_id            = aws_vpc.cluster-01-vpc.id
+  cidr_block        = cidrsubnet(var.vpc_cidr, 8, count.index + 11)
+  availability_zone = var.availability_zones[count.index]
+
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name = "cluster-01-private-${count.index + 1}"
+
     "kubernetes.io/role/internal-elb" = "1"
-  })
+  }
 }
 
-# -------------------------------------------------
-# 5. Public Route Table
-# -------------------------------------------------
-
-resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.main.id
-
-  tags = merge(var.tags, {
-    Name = "${var.name}-public-rt"
-  })
-}
-
-resource "aws_route" "public_internet" {
-  route_table_id         = aws_route_table.public.id
-  destination_cidr_block = "0.0.0.0/0"
-  gateway_id             = aws_internet_gateway.main.id
-}
-
-resource "aws_route_table_association" "public" {
-  for_each = aws_subnet.public
-
-  subnet_id      = each.value.id
-  route_table_id = aws_route_table.public.id
-}
-
-# -------------------------------------------------
-# 6. Elastic IP for NAT
-# -------------------------------------------------
-
-resource "aws_eip" "nat" {
-  for_each = local.nat_zones
-
+# elastic ip
+resource "aws_eip" "cluster-01-eip" {
   domain = "vpc"
 
-  tags = merge(var.tags, {
-    Name = "${var.name}-nat-eip-${each.key}"
-  })
+  tags = {
+    Name = "cluster-01-eip"
+  }
 }
 
-# -------------------------------------------------
-# 7. NAT Gateways
-# -------------------------------------------------
+# nat gateway
+resource "aws_nat_gateway" "cluster-01-nat" {
+  allocation_id = aws_eip.cluster-01-eip.id
+  subnet_id     = aws_subnet.cluster-01-public[0].id
 
-resource "aws_nat_gateway" "main" {
-  for_each = local.nat_zones
+  connectivity_type = "public"
 
-  allocation_id = aws_eip.nat[each.key].id
-  subnet_id     = aws_subnet.public[each.key].id
+  depends_on = [aws_internet_gateway.cluster-01-igw]
 
-  tags = merge(var.tags, {
-    Name = "${var.name}-nat-${each.key}"
-  })
-
-  depends_on = [aws_internet_gateway.main]
+  tags = {
+    Name = "cluster-01-nat"
+  }
 }
 
-# -------------------------------------------------
-# 8. Private Route Tables
-# -------------------------------------------------
+# public route table and route and association
+resource "aws_route_table" "cluster-01-public-rt" {
+  vpc_id = aws_vpc.cluster-01-vpc.id
 
-resource "aws_route_table" "private" {
-  for_each = local.subnet_map
-
-  vpc_id = aws_vpc.main.id
-
-  tags = merge(var.tags, {
-    Name = "${var.name}-private-rt-${each.key}"
-  })
+  tags = {
+    Name = "cluster-01-public-rt"
+  }
 }
 
-resource "aws_route" "private_internet" {
-  for_each = local.subnet_map
-
-  route_table_id         = aws_route_table.private[each.key].id
+resource "aws_route" "cluster-01-public-route" {
+  route_table_id         = aws_route_table.cluster-01-public-rt.id
   destination_cidr_block = "0.0.0.0/0"
-
-  nat_gateway_id = var.single_nat_gateway ? (
-    aws_nat_gateway.main[var.availability_zones[0]].id
-  ) : aws_nat_gateway.main[each.key].id
+  gateway_id             = aws_internet_gateway.cluster-01-igw.id
 }
 
-resource "aws_route_table_association" "private" {
-  for_each = aws_subnet.private
+resource "aws_route_table_association" "cluster-01-public-rta" {
+  count = 2
 
-  subnet_id      = each.value.id
-  route_table_id = aws_route_table.private[each.key].id
+  subnet_id      = aws_subnet.cluster-01-public[count.index].id
+  route_table_id = aws_route_table.cluster-01-public-rt.id
+}
+
+###
+
+# private route table and route and association
+resource "aws_route_table" "cluster-01-private-rt" {
+  vpc_id = aws_vpc.cluster-01-vpc.id
+
+  tags = {
+    Name = "cluster-01-private-rt"
+  }
+}
+
+resource "aws_route" "cluster-01-private-route" {
+  route_table_id         = aws_route_table.cluster-01-private-rt.id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.cluster-01-nat.id
+}
+
+resource "aws_route_table_association" "cluster-01-private-rta" {
+  count = 2
+
+  subnet_id      = aws_subnet.cluster-01-private[count.index].id
+  route_table_id = aws_route_table.cluster-01-private-rt.id
 }
