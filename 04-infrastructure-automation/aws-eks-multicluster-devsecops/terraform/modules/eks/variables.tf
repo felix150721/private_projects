@@ -11,7 +11,7 @@ variable "node_role_arn" {
 }
 
 variable "private_subnet_ids" {
-  type = list(string)
+  type = string
 }
 
 variable "public_access_cidrs" {

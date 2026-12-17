@@ -15,7 +15,8 @@ resource "aws_iam_policy" "runner-policy" {
         Effect = "Allow"
 
         Action = [
-          "s3:ListBucket"
+          "s3:ListBucket",
+          "s3:GetBucketLocation"
         ]
 
         Resource = aws_s3_bucket.tfstate-bucket.arn
@@ -31,7 +32,7 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:PutObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate"
       },
 
       # Allow runner to acquire and release the state lock
@@ -45,7 +46,20 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:DeleteObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate.tflock"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate.tflock"
+      },
+
+      # Allow runner to upload and download Terraform plans
+      {
+        Sid    = "runnerPlanAccess"
+        Effect = "Allow"
+
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject"
+        ]
+
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/plans/dev/cluster-01/*"
       },
 
       # Read EC2 and VPC resource information
@@ -340,5 +354,3 @@ resource "aws_iam_policy" "runner-policy" {
     Purpose = "Infrastructure Provisioning Permissions"
   }
 }
-
-
