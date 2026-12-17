@@ -23,7 +23,7 @@ variable "cluster_name" {
 }
 
 variable "public_access_cidrs" {
-  type = list(string)
+  type = string
 }
 
 variable "admin_principal_arn" {
