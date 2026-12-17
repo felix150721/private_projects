@@ -38,7 +38,7 @@ jobs:
       TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
       TF_VAR_environment: ${{ vars.ENVIRONMENT }}
       TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME }}
-      TF_VAR_public_access_cidrs: ${{ vars.PUBLIC_ACCESS_CIDRS }}
+      TF_VAR_public_access_cidrs: '["${{ vars.PUBLIC_ACCESS_CIDRS }}"]'
       TF_VAR_admin_principal_arn: ${{ vars.ADMIN_PRINCIPAL_ARN }}
       TF_VAR_deploy_role_arn: ${{ vars.DEPLOY_ROLE_ARN }}
 
