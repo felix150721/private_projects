@@ -2,6 +2,15 @@ name: AWS EKS Multicluster Infrastructure
 
 on:
   workflow_dispatch:
+    inputs:
+      plan_mode:
+        description: "Select Terraform operation"
+        required: true
+        type: choice
+        default: deploy
+        options:
+          - deploy
+          - destroy
 
 permissions:
   id-token: write
@@ -41,6 +50,7 @@ jobs:
       TF_VAR_public_access_cidrs: '["${{ vars.PUBLIC_ACCESS_CIDRS }}"]'
       TF_VAR_admin_principal_arn: ${{ vars.ADMIN_PRINCIPAL_ARN }}
       TF_VAR_deploy_role_arn: ${{ vars.DEPLOY_ROLE_ARN }}
+      PLAN_MODE: ${{ inputs.plan_mode }}
 
     steps:
 
@@ -97,13 +107,47 @@ jobs:
       - name: Terraform Validate
         run: terraform validate
 
-      # Step 9: Generate execution plan
+      # Step 9: Generate Deploy or Destroy Plan
       - name: Terraform Plan
+        shell: python3 {0}
         run: |
-          terraform plan \
-            -input=false \
-            -lock-timeout=5m \
-            -out=tfplan
+          import os
+          import subprocess
+
+          # Read selected Terraform operation
+          mode = os.environ["PLAN_MODE"]
+
+          if mode == "deploy":
+
+              print("MODE: Deploy")
+
+              command = [
+                  "terraform", "plan",
+                  "-input=false",
+                  "-lock-timeout=5m",
+                  "-out=tfplan"
+              ]
+
+          elif mode == "destroy":
+
+              print("MODE: Destroy")
+
+              command = [
+                  "terraform", "plan",
+                  "-destroy",
+                  "-input=false",
+                  "-lock-timeout=5m",
+                  "-out=tfplan"
+              ]
+
+          else:
+
+              raise RuntimeError("Invalid Terraform operation")
+
+          # Execute selected Terraform command
+          subprocess.run(command, check=True)
+
+          print("SUCCESS: Terraform Plan generated")
 
       # Step 10: Generate readable plan
       - name: Generate Readable Plan
@@ -114,13 +158,33 @@ jobs:
         run: |
           set -euo pipefail
 
-          S3_PATH="s3://${TF_STATE_BUCKET}/plans/dev/cluster-01/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
+          PLAN_KEY="plans/dev/cluster-01/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
 
-          aws s3 cp tfplan "${S3_PATH}/tfplan"
+          S3_PATH="s3://${TF_STATE_BUCKET}/${PLAN_KEY}"
 
+          echo "Plan Mode: ${PLAN_MODE}"
+
+          # Upload readable Terraform Plan
           aws s3 cp plan.txt "${S3_PATH}/plan.txt"
 
-          echo "SUCCESS: Terraform plan uploaded."
+          # Upload binary Terraform Plan
+          aws s3 cp tfplan "${S3_PATH}/tfplan"
+
+          # Verify binary Plan exists in S3
+          aws s3api head-object \
+            --bucket "${TF_STATE_BUCKET}" \
+            --key "${PLAN_KEY}/tfplan"
+
+          # Verify readable Plan exists in S3
+          aws s3api head-object \
+            --bucket "${TF_STATE_BUCKET}" \
+            --key "${PLAN_KEY}/plan.txt"
+
+          echo "SUCCESS: Terraform Plan uploaded and verified."
+
+          echo "Plan Mode: ${PLAN_MODE}"
+          echo "Run ID: ${GITHUB_RUN_ID}"
+          echo "Run Attempt: ${GITHUB_RUN_ATTEMPT}"
           echo "S3 Location: ${S3_PATH}"
 
       # Step 12: Remove sensitive local plan files

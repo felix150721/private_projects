@@ -300,6 +300,14 @@ resource "aws_iam_policy" "runner-policy" {
         }
       },
 
+      # Allow EKS to verify its node group service-linked role
+      {
+        Sid      = "ReadEKSNodegroupServiceLinkedRole"
+        Effect   = "Allow"
+        Action   = "iam:GetRole"
+        Resource = "arn:${data.aws_partition.current.partition}:iam::${var.aws_account_id}:role/aws-service-role/eks-nodegroup.amazonaws.com/AWSServiceRoleForAmazonEKSNodegroup"
+      },
+
       # Read CloudWatch log group information
       {
         Sid    = "CloudWatchReadAccess"
@@ -340,57 +348,3 @@ resource "aws_iam_policy" "runner-policy" {
     Purpose = "Infrastructure Provisioning Permissions"
   }
 }
-
-
-# Allow runner to verify and list the S3 bucket
-{
-  Sid    = "RunnerStateBucket"
-  Effect = "Allow"
-
-  Action = [
-    "s3:ListBucket",
-    "s3:GetBucketLocation"
-  ]
-
-  Resource = aws_s3_bucket.tfstate-bucket.arn
-},
-
-# Allow runner to read and update Cluster 1 state
-{
-  Sid    = "RunnerStateAccess"
-  Effect = "Allow"
-
-  Action = [
-    "s3:GetObject",
-    "s3:PutObject"
-  ]
-
-  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate"
-},
-
-# Allow runner to acquire and release the state lock
-{
-  Sid    = "RunnerStateLocking"
-  Effect = "Allow"
-
-  Action = [
-    "s3:GetObject",
-    "s3:PutObject",
-    "s3:DeleteObject"
-  ]
-
-  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate.tflock"
-},
-
-# Allow runner to upload and download Terraform plans
-{
-  Sid    = "RunnerPlanAccess"
-  Effect = "Allow"
-
-  Action = [
-    "s3:GetObject",
-    "s3:PutObject"
-  ]
-
-  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/plans/dev/cluster-01/*"
-},
