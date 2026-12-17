@@ -15,8 +15,7 @@ resource "aws_iam_policy" "runner-policy" {
         Effect = "Allow"
 
         Action = [
-          "s3:ListBucket",
-          "s3:GetBucketLocation"
+          "s3:ListBucket"
         ]
 
         Resource = aws_s3_bucket.tfstate-bucket.arn
@@ -32,7 +31,7 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:PutObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate"
       },
 
       # Allow runner to acquire and release the state lock
@@ -46,20 +45,7 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:DeleteObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate.tflock"
-      },
-
-      # Allow runner to upload and download Terraform plans
-      {
-        Sid    = "runnerPlanAccess"
-        Effect = "Allow"
-
-        Action = [
-          "s3:GetObject",
-          "s3:PutObject"
-        ]
-
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/plans/dev/cluster-01/*"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate.tflock"
       },
 
       # Read EC2 and VPC resource information
@@ -354,3 +340,57 @@ resource "aws_iam_policy" "runner-policy" {
     Purpose = "Infrastructure Provisioning Permissions"
   }
 }
+
+
+# Allow runner to verify and list the S3 bucket
+{
+  Sid    = "RunnerStateBucket"
+  Effect = "Allow"
+
+  Action = [
+    "s3:ListBucket",
+    "s3:GetBucketLocation"
+  ]
+
+  Resource = aws_s3_bucket.tfstate-bucket.arn
+},
+
+# Allow runner to read and update Cluster 1 state
+{
+  Sid    = "RunnerStateAccess"
+  Effect = "Allow"
+
+  Action = [
+    "s3:GetObject",
+    "s3:PutObject"
+  ]
+
+  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate"
+},
+
+# Allow runner to acquire and release the state lock
+{
+  Sid    = "RunnerStateLocking"
+  Effect = "Allow"
+
+  Action = [
+    "s3:GetObject",
+    "s3:PutObject",
+    "s3:DeleteObject"
+  ]
+
+  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/cluster-01.tfstate.tflock"
+},
+
+# Allow runner to upload and download Terraform plans
+{
+  Sid    = "RunnerPlanAccess"
+  Effect = "Allow"
+
+  Action = [
+    "s3:GetObject",
+    "s3:PutObject"
+  ]
+
+  Resource = "${aws_s3_bucket.tfstate-bucket.arn}/plans/dev/cluster-01/*"
+},

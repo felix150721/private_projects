@@ -15,7 +15,7 @@ variable "private_subnet_ids" {
 }
 
 variable "public_access_cidrs" {
-  type = "string"
+  type = list(string)
 }
 
 variable "instance_types" {
