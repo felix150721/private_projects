@@ -1,0 +1,129 @@
+name: AWS EKS Multicluster Infrastructure
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-cluster-01-dev
+  cancel-in-progress: false
+
+jobs:
+  terraform-plan:
+    name: Terraform Plan
+
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: [self-hosted, Linux, X64, microservices-dev]
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: 04-infrastructure-automation/aws-eks-multicluster-devsecops/terraform/environments/dev
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_EC2_METADATA_DISABLED: "true"
+
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+
+      TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+      TF_VAR_aws_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_VAR_project_name: ${{ vars.PROJECT_NAME }}
+      TF_VAR_environment: ${{ vars.ENVIRONMENT }}
+      TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME }}
+      TF_VAR_public_access_cidrs: ${{ vars.PUBLIC_ACCESS_CIDRS }}
+      TF_VAR_admin_principal_arn: ${{ vars.ADMIN_PRINCIPAL_ARN }}
+      TF_VAR_deploy_role_arn: ${{ vars.DEPLOY_ROLE_ARN }}
+
+    steps:
+
+      # Step 1: Download repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Step 2: Authenticate to AWS using OIDC
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: GitHub-Terraform-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      # Step 3: Verify AWS identity
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+      # Step 4: Verify S3 backend connectivity
+      - name: Verify S3 Backend Access
+        run: |
+          set -euo pipefail
+
+          echo "Checking S3 bucket: ${TF_STATE_BUCKET}"
+
+          if aws s3api head-bucket --bucket "${TF_STATE_BUCKET}"; then
+              echo "SUCCESS: S3 backend is accessible."
+          else
+              echo "FAILED: S3 backend is unavailable."
+              exit 1
+          fi
+
+      # Step 5: Install Terraform
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ vars.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      # Step 6: Initialize the remote backend
+      - name: Terraform Init
+        run: terraform init -input=false -reconfigure
+
+      # Step 7: Check Terraform formatting
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      # Step 8: Validate Terraform configuration
+      - name: Terraform Validate
+        run: terraform validate
+
+      # Step 9: Generate execution plan
+      - name: Terraform Plan
+        run: |
+          terraform plan \
+            -input=false \
+            -lock-timeout=5m \
+            -out=tfplan
+
+      # Step 10: Generate readable plan
+      - name: Generate Readable Plan
+        run: terraform show -no-color tfplan > plan.txt
+
+      # Step 11: Upload plan files to S3
+      - name: Upload Terraform Plan to S3
+        run: |
+          set -euo pipefail
+
+          S3_PATH="s3://${TF_STATE_BUCKET}/plans/dev/cluster-01/${GITHUB_RUN_ID}/${GITHUB_RUN_ATTEMPT}"
+
+          aws s3 cp tfplan "${S3_PATH}/tfplan"
+
+          aws s3 cp plan.txt "${S3_PATH}/plan.txt"
+
+          echo "SUCCESS: Terraform plan uploaded."
+          echo "S3 Location: ${S3_PATH}"
+
+      # Step 12: Remove sensitive local plan files
+      - name: Cleanup Local Plan Files
+        if: always()
+        run: rm -f tfplan plan.txt
