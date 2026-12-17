@@ -11,11 +11,11 @@ variable "node_role_arn" {
 }
 
 variable "private_subnet_ids" {
-  type = string
+  type = list(string)
 }
 
 variable "public_access_cidrs" {
-  type = list(string)
+  type = "string"
 }
 
 variable "instance_types" {
