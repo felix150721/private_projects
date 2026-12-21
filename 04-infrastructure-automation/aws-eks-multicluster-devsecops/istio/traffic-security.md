@@ -22,6 +22,12 @@ sum by (
   )
 )
 
+- Sidecar status on namespaces
+kubectl --context=microservices-eks get namespaces \
+    -L istio-injection
+
+kubectl get namespaces -L istio-injection
+
 - We have enabled envoy proxy on every namespace. So, mTLS mode is PERMISSIVE by default.
 Therefore, we will create new namespace and deployment that will be out of mesh.
 

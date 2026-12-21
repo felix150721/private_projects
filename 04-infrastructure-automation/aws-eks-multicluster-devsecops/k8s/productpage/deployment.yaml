@@ -22,7 +22,7 @@ spec:
 
       containers:
         - name: productpage
-          image: 122610519603.dkr.ecr.us-east-1.amazonaws.com/ecommerce-dev/productpage:1.20.3
+          image: 122610519603.dkr.ecr.us-east-1.amazonaws.com/microservices-dev/productpage:1.20.3
           imagePullPolicy: IfNotPresent
 
           ports:

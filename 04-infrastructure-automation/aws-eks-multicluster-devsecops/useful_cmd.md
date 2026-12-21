@@ -11,16 +11,25 @@ kubectl config use-context arn:aws:eks:<region>:<account-id>:cluster/<cluster-na
 
 aws eks update-kubeconfig --region <region> --name <cluster-name> --alias <short-name>
 
-aws eks update-kubeconfig --region us-east-1 --name ecommerce-dev-eks --alias ecommerce-dev-eks
+aws eks update-kubeconfig --region us-east-1 --name microservices-dev-eks --alias microservices-eks
 
-kubectl config use-context ecommerce-dev-eks
+kubectl config use-context
+
+kubectl config use-context microservices-eks
+
+kubectl config current-context
 
 # To check up cluster status
 aws eks describe-cluster \
-  --name ecommerce-dev-eks \
+  --name microservices-dev-eks \
   --region us-east-1 \
   --profile demo-microservice \
   --query 'cluster.status'
+
+  aws eks list-nodegroups \
+    --cluster-name microservices-dev-eks \
+    --region us-east-1 \
+    --profile demo-microservice
 
 # Checking Current Kubernetes Identity
 kubectl config current-context 
@@ -47,3 +56,9 @@ done
 for c in $(kubectl config get-clusters); do
   kubectl config delete-cluster "$c"
 done
+
+
+aws eks list-access-entries \
+    --cluster-name microservices-dev-eks \
+    --region us-east-1 \
+    --profile demo-microservice
