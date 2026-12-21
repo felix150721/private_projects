@@ -1,0 +1,86 @@
+
+name: AWS ECR Bookinfo Image Push
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-cluster-01-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+  AWS_EC2_METADATA_DISABLED: "true"
+
+jobs:
+
+  ecr-image-push:
+
+    name: Pull and Push Bookinfo Images
+
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: [self-hosted, Linux, X64, microservices-dev]
+
+    defaults:
+      run:
+        working-directory: 04-infrastructure-automation/aws-eks-multicluster-devsecops
+
+    steps:
+
+      # Step 1: Download GitHub repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+
+      # Step 2: Verify required tools
+      - name: Verify Required Tools
+        shell: python3 {0}
+        run: |
+          import subprocess
+
+          commands = [
+              ["python3", "--version"],
+              ["aws", "--version"],
+              ["docker", "--version"],
+              ["docker", "ps"]
+          ]
+
+          for command in commands:
+
+              subprocess.run(command, check=True)
+
+          print("SUCCESS: All required tools available")
+
+
+      # Step 3: Validate Python script whether we have error or not
+      - name: Validate Python Script
+        run: python3 -m py_compile scripts/ecr_image_push.py
+
+
+      # Step 4: Authenticate to AWS using GitHub OIDC
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: GitHub-ECR-${{ github.run_id }}
+          role-duration-seconds: 3600
+          unset-current-credentials: true
+
+
+      # Step 5: Verify AWS identity
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+
+      # Step 6: Execute Python automation
+      - name: Push Bookinfo Images to ECR
+        run: python3 scripts/ecr_image_push.py
