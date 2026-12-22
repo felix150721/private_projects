@@ -21,7 +21,7 @@ resource "aws_iam_policy" "runner-policy" {
         Resource = aws_s3_bucket.tfstate-bucket.arn
       },
 
-      # Allow runner to read and update the state file
+      # Allow the GitHub runner to read and update Terraform state files
       {
         Sid    = "runnerStateAccess"
         Effect = "Allow"
@@ -31,10 +31,10 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:PutObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/*.tfstate"
       },
 
-      # Allow runner to acquire and release the state lock
+      # Allow the GitHub runner to acquire and release S3 state locks
       {
         Sid    = "runnerStateLocking"
         Effect = "Allow"
@@ -45,7 +45,20 @@ resource "aws_iam_policy" "runner-policy" {
           "s3:DeleteObject"
         ]
 
-        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/runner.tfstate.tflock"
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/dev/*.tfstate.tflock"
+      },
+
+      # Allow the GitHub workflow to upload and verify cluster plan artifacts
+      {
+        Sid    = "runnerPlanArtifacts"
+        Effect = "Allow"
+
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject"
+        ]
+
+        Resource = "${aws_s3_bucket.tfstate-bucket.arn}/plans/dev/cluster-01/*"
       },
 
       # Read EC2 and VPC resource information

@@ -87,7 +87,7 @@ ls -la
 
 ./config.sh \
   --url https://github.com/felix150721/private_projects \
-  --token CWRRKUBFY5PEYANBD7UT67DLEN266 \
+  --token CWRRKUDS27YFOA4BCUYOR7TLFIFYK \
   --name microservices-github-runner \
   --labels microservices-dev \
   --work _work \

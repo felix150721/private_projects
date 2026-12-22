@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 
 # Each microservice gets a namespace with the same name.
-namespaces = ["productpage", "details", "reviews", "ratings"]
+namespaces = ["productpage", "reviews", "ratings"]
 
 # Resolve paths from this script's location so it works from any working directory.
 ROOT_PATH = Path(__file__).resolve().parent.parent

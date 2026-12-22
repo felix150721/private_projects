@@ -3,4 +3,4 @@ kind: Namespace
 metadata:
   name: reviews
   labels:
-    istio-injection: disabled
+    istio-injection: enabled # Changed from disabled

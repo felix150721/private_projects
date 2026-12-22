@@ -11,7 +11,7 @@ kubectl config use-context arn:aws:eks:<region>:<account-id>:cluster/<cluster-na
 
 aws eks update-kubeconfig --region <region> --name <cluster-name> --alias <short-name>
 
-aws eks update-kubeconfig --region us-east-1 --name microservices-dev-eks --alias microservices-eks
+aws eks update-kubeconfig --region us-east-1 --name microservices-dev-eks --alias microservices-eks --profile your-profile
 
 kubectl config use-context
 
